@@ -1,0 +1,1775 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>操控系统 - 分光计电机控制</title>
+    <link rel="stylesheet" href="/static/instrument-ui.css?v=qa-db-20260614-5">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+            min-height: 100vh;
+            color: #e2e8f0;
+        }
+
+        header {
+            background: rgba(30, 41, 59, 0.95);
+            backdrop-filter: blur(10px);
+            border-bottom: 1px solid #334155;
+            padding: 16px 24px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+
+        .header-left {
+            display: flex;
+            align-items: center;
+            gap: 20px;
+        }
+
+        .header-left h1 {
+            font-size: 20px;
+            font-weight: 600;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .nav-links {
+            display: flex;
+            gap: 8px;
+        }
+
+        .nav-links a {
+            text-decoration: none;
+            padding: 8px 16px;
+            border-radius: 8px;
+            font-size: 14px;
+            color: #94a3b8;
+            transition: all 0.2s ease;
+        }
+
+        .nav-links a:hover {
+            background: rgba(102, 126, 234, 0.1);
+            color: #e2e8f0;
+        }
+
+        .nav-links a.active {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+
+        .header-right {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .user-info {
+            font-size: 14px;
+            color: #94a3b8;
+        }
+
+        .btn-logout {
+            background: rgba(239, 68, 68, 0.1);
+            border: 1px solid #ef4444;
+            color: #ef4444;
+            padding: 8px 16px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: all 0.2s ease;
+        }
+
+        .btn-logout:hover {
+            background: rgba(239, 68, 68, 0.2);
+        }
+
+        .main-content {
+            padding: 16px;
+            max-width: 1400px;
+            margin: 0 auto;
+            flex: 1;
+            overflow-y: auto;
+        }
+
+        .page-header {
+            margin-bottom: 24px;
+        }
+
+        .page-header h2 {
+            font-size: 28px;
+            font-weight: 700;
+            margin-bottom: 8px;
+        }
+
+        .page-header p {
+            color: #94a3b8;
+            font-size: 14px;
+        }
+
+        .control-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
+            gap: 20px;
+            margin-bottom: 24px;
+        }
+
+        .control-card {
+            background: rgba(30, 41, 59, 0.8);
+            border: 1px solid #334155;
+            border-radius: 12px;
+            padding: 14px;
+        }
+
+        .control-card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid #334155;
+        }
+
+        .control-card-header h3 {
+            font-size: 14px;
+            font-weight: 600;
+        }
+
+        .status-badge {
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 500;
+        }
+
+        .status-running {
+            background: rgba(16, 185, 129, 0.15);
+            color: #10b981;
+        }
+
+        .status-stopped {
+            background: rgba(245, 158, 11, 0.15);
+            color: #f59e0b;
+        }
+
+        .status-error {
+            background: rgba(239, 68, 68, 0.15);
+            color: #ef4444;
+        }
+
+        .motor-controls {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+            margin-bottom: 16px;
+        }
+
+        .control-btn {
+            padding: 14px 8px;
+            border: none;
+            border-radius: 10px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .control-btn:hover {
+            transform: translateY(-2px);
+        }
+
+        .control-btn:active {
+            transform: translateY(0);
+        }
+
+        .btn-start {
+            background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+            color: white;
+        }
+
+        .btn-stop {
+            background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+            color: white;
+        }
+
+        .btn-forward {
+            background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+            color: white;
+        }
+
+        .btn-reverse {
+            background: linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%);
+            color: white;
+        }
+
+        .btn-pause {
+            background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+            color: white;
+        }
+
+        .btn-reset {
+            background: rgba(148, 163, 184, 0.1);
+            border: 1px solid #64748b;
+            color: #94a3b8;
+        }
+
+        .btn-reset:hover {
+            background: rgba(148, 163, 184, 0.2);
+        }
+
+        .position-display {
+            background: rgba(51, 65, 85, 0.5);
+            border-radius: 10px;
+            padding: 14px;
+            text-align: center;
+        }
+
+        .position-display .label {
+            font-size: 11px;
+            color: #94a3b8;
+            margin-bottom: 6px;
+        }
+
+        .position-display .value {
+            font-size: 28px;
+            font-weight: 700;
+            color: #667eea;
+            font-family: 'Monaco', 'Consolas', monospace;
+        }
+
+        .position-display .unit {
+            font-size: 12px;
+            color: #94a3b8;
+            margin-left: 3px;
+        }
+
+        .camera-section {
+            background: rgba(30, 41, 59, 0.8);
+            border: 1px solid #334155;
+            border-radius: 12px;
+            padding: 14px;
+        }
+
+        .camera-section h3 {
+            font-size: 14px;
+            font-weight: 600;
+            margin-bottom: 12px;
+            color: #e2e8f0;
+        }
+
+        .camera-container {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
+            gap: 16px;
+        }
+
+        .camera-card {
+            background: rgba(51, 65, 85, 0.5);
+            border-radius: 12px;
+            overflow: hidden;
+            border: 1px solid #475569;
+        }
+
+        .camera-header {
+            padding: 10px 14px;
+            background: rgba(51, 65, 85, 0.8);
+            border-bottom: 1px solid #475569;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .camera-select {
+            flex: 1;
+            padding: 6px 10px;
+            border: 1px solid #475569;
+            border-radius: 6px;
+            font-size: 12px;
+            color: #e2e8f0;
+            background: rgba(30, 41, 59, 0.8);
+            cursor: pointer;
+            outline: none;
+            max-width: 180px;
+        }
+
+        .btn-camera-toggle {
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            padding: 4px 10px;
+            font-size: 11px;
+            cursor: pointer;
+            transition: background 0.2s ease;
+        }
+
+        .btn-camera-toggle:hover {
+            background: #764ba2;
+        }
+
+        .btn-camera-toggle.active {
+            background: #ef4444;
+        }
+
+        .camera-preview {
+            background: #1e293b;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 180px;
+            max-height: 200px;
+            color: #64748b;
+        }
+
+        .camera-preview video {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+        }
+
+        .camera-preview .placeholder {
+            text-align: center;
+        }
+
+        .camera-preview .placeholder .icon {
+            font-size: 32px;
+            margin-bottom: 6px;
+        }
+
+        .preset-positions {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 8px;
+            margin-top: 12px;
+        }
+
+        .preset-btn {
+            padding: 8px;
+            background: rgba(51, 65, 85, 0.5);
+            border: 1px solid #475569;
+            border-radius: 8px;
+            color: #e2e8f0;
+            font-size: 12px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .preset-btn:hover {
+            background: rgba(102, 126, 234, 0.1);
+            border-color: #667eea;
+        }
+
+        .preset-btn:disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
+        }
+
+        .btn-focus-sequence {
+            background: rgba(16, 185, 129, 0.16);
+            border-color: rgba(16, 185, 129, 0.45);
+            color: #bbf7d0;
+        }
+
+        .btn-focus-sequence:hover {
+            background: rgba(16, 185, 129, 0.24);
+            border-color: #10b981;
+        }
+
+        .focus-steps {
+            display: grid;
+            gap: 8px;
+        }
+
+        .focus-card-actions {
+            grid-template-columns: 1fr;
+        }
+
+        .focus-step {
+            display: grid;
+            grid-template-columns: 28px 1fr auto;
+            align-items: center;
+            gap: 10px;
+            padding: 9px 10px;
+            border: 1px solid #475569;
+            border-radius: 8px;
+            background: rgba(15, 23, 42, 0.32);
+        }
+
+        .focus-step-marker {
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(148, 163, 184, 0.16);
+            color: #cbd5e1;
+            font-size: 12px;
+            font-weight: 700;
+        }
+
+        .focus-step-title {
+            font-size: 12px;
+            font-weight: 600;
+            color: #e2e8f0;
+        }
+
+        .focus-step-subtitle {
+            margin-top: 2px;
+            font-size: 11px;
+            color: #94a3b8;
+        }
+
+        .focus-step-status {
+            min-width: 58px;
+            text-align: right;
+            color: #94a3b8;
+            font-size: 11px;
+            font-weight: 600;
+        }
+
+        .focus-step.active {
+            border-color: rgba(59, 130, 246, 0.75);
+            background: rgba(59, 130, 246, 0.12);
+        }
+
+        .focus-step.active .focus-step-marker {
+            background: #3b82f6;
+            color: white;
+        }
+
+        .focus-step.done {
+            border-color: rgba(16, 185, 129, 0.75);
+            background: rgba(16, 185, 129, 0.12);
+        }
+
+        .focus-step.done .focus-step-marker {
+            background: #10b981;
+            color: white;
+        }
+
+        .focus-step.warning {
+            border-color: rgba(245, 158, 11, 0.75);
+            background: rgba(245, 158, 11, 0.12);
+        }
+
+        .focus-step.warning .focus-step-marker {
+            background: #f59e0b;
+            color: white;
+        }
+
+        .info-panel {
+            background: rgba(30, 41, 59, 0.8);
+            border: 1px solid #334155;
+            border-radius: 12px;
+            padding: 14px;
+        }
+
+        .info-panel h3 {
+            font-size: 14px;
+            font-weight: 600;
+            margin-bottom: 12px;
+        }
+
+        .info-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 16px;
+        }
+
+        .info-item {
+            background: rgba(51, 65, 85, 0.5);
+            border-radius: 12px;
+            padding: 12px;
+            text-align: center;
+        }
+
+        .info-item .label {
+            font-size: 11px;
+            color: #94a3b8;
+            margin-bottom: 4px;
+        }
+
+        .info-item .value {
+            font-size: 18px;
+            font-weight: 600;
+            color: #e2e8f0;
+        }
+
+        .serial-control {
+            margin-top: 16px;
+            padding-top: 16px;
+            border-top: 1px solid #334155;
+        }
+
+        .serial-control h4 {
+            font-size: 12px;
+            font-weight: 600;
+            color: #94a3b8;
+            margin-bottom: 12px;
+        }
+
+        .serial-controls {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .serial-select {
+            flex: 1;
+            min-width: 150px;
+            padding: 8px 12px;
+            background: rgba(51, 65, 85, 0.8);
+            border: 1px solid #334155;
+            border-radius: 8px;
+            color: #e2e8f0;
+            font-size: 13px;
+            cursor: pointer;
+        }
+
+        .serial-select:hover {
+            border-color: #667eea;
+        }
+
+        .serial-select:focus {
+            outline: none;
+            border-color: #667eea;
+            box-shadow: 0 0 0 2px rgba(102, 126, 234, 0.2);
+        }
+
+        .serial-input {
+            flex: 1;
+            min-width: 120px;
+            padding: 8px 12px;
+            background: rgba(51, 65, 85, 0.8);
+            border: 1px solid #334155;
+            border-radius: 8px;
+            color: #e2e8f0;
+            font-size: 13px;
+        }
+
+        .serial-input::placeholder {
+            color: #64748b;
+        }
+
+        .serial-input:hover {
+            border-color: #667eea;
+        }
+
+        .serial-input:focus {
+            outline: none;
+            border-color: #667eea;
+            box-shadow: 0 0 0 2px rgba(102, 126, 234, 0.2);
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+        }
+
+        .btn-secondary {
+            background: rgba(148, 163, 184, 0.2);
+            border: 1px solid #64748b;
+            color: #94a3b8;
+        }
+
+        .btn-secondary:hover {
+            background: rgba(148, 163, 184, 0.3);
+        }
+
+        .log-panel {
+            background: rgba(30, 41, 59, 0.8);
+            border: 1px solid #334155;
+            border-radius: 12px;
+            padding: 14px;
+        }
+
+        .log-panel h3 {
+            font-size: 14px;
+            font-weight: 600;
+            margin-bottom: 12px;
+        }
+
+        .log-container {
+            background: #0f172a;
+            border-radius: 8px;
+            padding: 8px;
+            height: 140px;
+            overflow-y: auto;
+            font-family: 'Monaco', 'Consolas', monospace;
+            font-size: 11px;
+            line-height: 1.4;
+        }
+
+        .log-container::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .log-container::-webkit-scrollbar-track {
+            background: #1e293b;
+            border-radius: 3px;
+        }
+
+        .log-container::-webkit-scrollbar-thumb {
+            background: #475569;
+            border-radius: 3px;
+        }
+
+        .log-entry {
+            margin-bottom: 4px;
+        }
+
+        .log-time {
+            color: #64748b;
+            margin-right: 8px;
+        }
+
+        .log-info {
+            color: #3b82f6;
+        }
+
+        .log-success {
+            color: #10b981;
+        }
+
+        .log-warning {
+            color: #f59e0b;
+        }
+
+        .log-error {
+            color: #ef4444;
+        }
+
+        .emergency-stop {
+            position: fixed;
+            bottom: 32px;
+            right: 32px;
+            background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+            border: none;
+            border-radius: 50%;
+            width: 80px;
+            height: 80px;
+            color: white;
+            font-size: 14px;
+            font-weight: 700;
+            cursor: pointer;
+            box-shadow: 0 8px 32px rgba(239, 68, 68, 0.5);
+            transition: all 0.2s ease;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            z-index: 1000;
+        }
+
+        .emergency-stop:hover {
+            transform: scale(1.1);
+            box-shadow: 0 12px 40px rgba(239, 68, 68, 0.6);
+        }
+
+        .emergency-stop:active {
+            transform: scale(0.95);
+        }
+
+        @media (max-width: 768px) {
+            .control-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .motor-controls {
+                grid-template-columns: repeat(2, 1fr);
+            }
+
+            .header-left h1 {
+                font-size: 16px;
+            }
+
+            .nav-links a {
+                padding: 6px 12px;
+                font-size: 12px;
+            }
+
+            .emergency-stop {
+                width: 60px;
+                height: 60px;
+                font-size: 12px;
+            }
+        }
+    </style>
+</head>
+<body class="ui-control">
+    <script src="/static/history-storage.js"></script>
+    <header>
+        <div class="header-left">
+            <h1>分光计操控系统</h1>
+            <div class="nav-links">
+                <a href="/index">主工作台</a>
+                <a href="/control" class="active">操控系统</a>
+                <a href="/grading">评分系统</a>
+            </div>
+        </div>
+        <div class="header-right">
+            <div class="user-info">
+                <span>{{ username }}</span>
+            </div>
+            <button class="btn-logout" onclick="handleLogout()">退出登录</button>
+        </div>
+    </header>
+
+    <div class="main-content control-main-layout" style="display: flex; flex-direction: row; gap: 20px; height: calc(100vh - 80px);">
+        <div class="control-camera-column" style="flex: 1 1 auto; display: flex; flex-direction: column; gap: 20px; overflow-y: auto;">
+            <div class="camera-section" style="flex: 1; margin-top: 0;">
+                <h3>目镜监控 · 十字叉丝视场</h3>
+                <div class="camera-container" style="grid-template-columns: 1fr;">
+                    <div class="camera-card" id="controlCameraCard1" style="height: 100%;">
+                        <div class="camera-header">
+                            <select class="camera-select" id="controlCameraSelect1" onchange="controlSelectCamera(1)">
+                                <option value="">选择摄像头</option>
+                            </select>
+                            <button class="btn-camera-toggle" id="controlCamera1Toggle" onclick="controlToggleCamera(1)">
+                                开启
+                            </button>
+                        </div>
+                        <div class="camera-preview" id="controlCameraPreview1" style="min-height: calc(100vh - 220px); max-height: none;">
+                            <div class="placeholder">
+                                <div class="icon">CAM</div>
+                                <div>开启摄像头后观察十字叉丝</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="control-side-column" style="flex: 0 0 clamp(430px, 34vw, 520px); display: flex; flex-direction: column; gap: 20px; overflow-y: auto;">
+            <div class="page-header" style="margin-bottom: 0;">
+                <h2>电机控制台</h2>
+                <p>控制目镜、目镜电机2、平行光管与底座，所有动作会写入操作日志</p>
+            </div>
+
+            <div class="control-card">
+                <div class="control-card-header">
+                    <h3>分步骤调焦</h3>
+                    <span id="focusSequenceStatus" class="status-badge status-stopped">待开始</span>
+                </div>
+
+                <div class="focus-steps">
+                    <div class="focus-step" id="focusStepEyepiece">
+                        <div class="focus-step-marker">1</div>
+                        <div>
+                            <div class="focus-step-title">目镜调焦</div>
+                            <div class="focus-step-subtitle">黑色准线清晰</div>
+                        </div>
+                        <div class="focus-step-status" id="focusStepEyepieceStatus">待检测</div>
+                    </div>
+                    <div class="focus-step" id="focusStepGreenCross">
+                        <div class="focus-step-marker">2</div>
+                        <div>
+                            <div class="focus-step-title">目镜电机2调焦</div>
+                            <div class="focus-step-subtitle">绿色十字叉丝清晰</div>
+                        </div>
+                        <div class="focus-step-status" id="focusStepGreenCrossStatus">待检测</div>
+                    </div>
+                </div>
+
+                <div class="preset-positions focus-card-actions">
+                    <button class="preset-btn btn-focus-sequence" id="focusSequenceBtn" onclick="runFocusSequence()">执行分步调焦</button>
+                </div>
+            </div>
+
+            <div class="control-card">
+                <div class="control-card-header">
+                    <h3>目镜调焦</h3>
+                    <span id="eyepieceStatus" class="status-badge status-stopped">已停止</span>
+                </div>
+
+                <div class="motor-controls">
+                    <button class="control-btn btn-forward" onclick="controlMotor('eyepiece', 'in')">
+                        <span style="font-size: 18px;">近</span>
+                        <span>调近</span>
+                    </button>
+                    <button class="control-btn btn-reverse" onclick="controlMotor('eyepiece', 'out')">
+                        <span style="font-size: 18px;">远</span>
+                        <span>调远</span>
+                    </button>
+                    <button class="control-btn btn-stop" onclick="controlMotor('eyepiece', 'stop')">
+                        <span style="font-size: 18px;">⏹️</span>
+                        <span>停止</span>
+                    </button>
+                </div>
+
+            </div>
+
+            <div class="control-card">
+                <div class="control-card-header">
+                    <h3>目镜电机2</h3>
+                    <span id="reservedStatus" class="status-badge status-stopped">已停止</span>
+                </div>
+
+                <div class="motor-controls">
+                    <button class="control-btn btn-forward" onclick="controlMotor('reserved', 'forward')">
+                        <span style="font-size: 18px;">近</span>
+                        <span>调近</span>
+                    </button>
+                    <button class="control-btn btn-reverse" onclick="controlMotor('reserved', 'backward')">
+                        <span style="font-size: 18px;">远</span>
+                        <span>调远</span>
+                    </button>
+                    <button class="control-btn btn-stop" onclick="controlMotor('reserved', 'stop')">
+                        <span style="font-size: 18px;">■</span>
+                        <span>停止</span>
+                    </button>
+                </div>
+
+            </div>
+
+            <div class="control-card">
+                <div class="control-card-header">
+                    <h3>平行光管调焦</h3>
+                    <span id="collimatorStatus" class="status-badge status-stopped">已停止</span>
+                </div>
+
+                <div class="motor-controls">
+                    <button class="control-btn btn-forward" onclick="controlMotor('collimator', 'in')">
+                        <span style="font-size: 18px;">近</span>
+                        <span>调近</span>
+                    </button>
+                    <button class="control-btn btn-reverse" onclick="controlMotor('collimator', 'out')">
+                        <span style="font-size: 18px;">远</span>
+                        <span>调远</span>
+                    </button>
+                    <button class="control-btn btn-stop" onclick="controlMotor('collimator', 'stop')">
+                        <span style="font-size: 18px;">■</span>
+                        <span>停止</span>
+                    </button>
+                </div>
+
+            </div>
+
+            <div class="control-card">
+                <div class="control-card-header">
+                    <h3>底座旋转</h3>
+                    <span id="baseStatus" class="status-badge status-stopped">已停止</span>
+                </div>
+
+                <div class="motor-controls">
+                    <button class="control-btn btn-forward" onclick="controlMotor('base', 'left')">
+                        <span style="font-size: 18px;">←</span>
+                        <span>左转</span>
+                    </button>
+                    <button class="control-btn btn-reverse" onclick="controlMotor('base', 'right')">
+                        <span style="font-size: 18px;">→</span>
+                        <span>右转</span>
+                    </button>
+                    <button class="control-btn btn-stop" onclick="controlMotor('base', 'stop')">
+                        <span style="font-size: 18px;">■</span>
+                        <span>停止</span>
+                    </button>
+                </div>
+
+            </div>
+
+            <div class="info-panel">
+                <h3>系统状态</h3>
+                <div class="info-grid">
+                    <div class="info-item">
+                        <div class="label">连接状态</div>
+                        <div class="value" id="connectionStatus">🔴 未连接</div>
+                    </div>
+                    <div class="info-item">
+                        <div class="label">运行时间</div>
+                        <div class="value" id="runTime">00:00:00</div>
+                    </div>
+                    <div class="info-item">
+                        <div class="label">电机温度</div>
+                        <div class="value" id="motorTemp">25°C</div>
+                    </div>
+                    <div class="info-item">
+                        <div class="label">错误计数</div>
+                        <div class="value" id="errorCount">0</div>
+                    </div>
+                </div>
+                
+                <div class="serial-control">
+                    <h4>🔌 串口连接</h4>
+                    <div class="serial-controls">
+                        <select id="serialPortSelect" class="serial-select">
+                            <option value="">选择串口</option>
+                        </select>
+                        <input type="text" id="customSerialPort" class="serial-input" placeholder="或输入串口名(如COM11)" />
+                        <button id="refreshPortsBtn" class="btn btn-secondary" onclick="refreshSerialPorts()">刷新</button>
+                        <button id="connectSerialBtn" class="btn btn-primary" onclick="connectToSerial()">🔌 连接</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="log-panel">
+                <h3>操作日志</h3>
+                <div class="log-container" id="logContainer">
+                    <div class="log-entry"><span class="log-time">[系统]</span><span class="log-info">操控系统已启动</span></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <button class="emergency-stop" onclick="emergencyStop()">
+        <span style="font-size: 24px;">!</span>
+        <span>急停</span>
+    </button>
+
+    <script>
+        let controlCameraStreams = {1: null};
+        let controlCameraDevices = {1: null};
+        let motorStatus = {
+            eyepiece: 'stopped',
+            collimator: 'stopped',
+            base: 'stopped',
+            reserved: 'stopped'
+        };
+        let simulatedMotorTimers = {};
+
+        let runTimeSeconds = 0;
+        let runTimeInterval;
+        let logContainerCache;
+        let logEntries = [];
+        let lastConnectionLog = '';
+        let motorStatusInterval;
+        let focusSequenceRunning = false;
+        const controlMotorOrder = ['eyepiece', 'reserved', 'collimator', 'base'];
+
+        const focusStageConfig = {
+            eyepiece: {
+                stepId: 'focusStepEyepiece',
+                statusId: 'focusStepEyepieceStatus',
+                target: 'black_reticle',
+                motor: 'eyepiece',
+                forwardAction: 'in',
+                reverseAction: 'out',
+                stopAction: 'stop',
+                label: '目镜调焦',
+                clearText: '黑色准线已清晰',
+                pulseMs: 260,
+                minPulseMs: 90,
+                maxAttempts: 14,
+                settleMs: 420,
+                minImprovement: 0.8
+            },
+            greenCross: {
+                stepId: 'focusStepGreenCross',
+                statusId: 'focusStepGreenCrossStatus',
+                target: 'green_cross',
+                motor: 'reserved',
+                forwardAction: 'forward',
+                reverseAction: 'backward',
+                stopAction: 'stop',
+                label: '目镜电机2调焦',
+                targetLabel: '绿色十字叉丝',
+                clearText: '绿色十字叉丝已清晰',
+                pulseMs: 260,
+                minPulseMs: 90,
+                maxAttempts: 14,
+                settleMs: 420,
+                minImprovement: 0.8
+            }
+        };
+
+        function updateStatus(motorType, status) {
+            const badge = document.getElementById(`${motorType}Status`);
+            motorStatus[motorType] = status;
+            
+            badge.className = `status-badge status-${status}`;
+            badge.textContent = status === 'running' ? '运行中' : status === 'stopped' ? '已停止' : '错误';
+        }
+
+        function delay(ms) {
+            return new Promise(resolve => setTimeout(resolve, ms));
+        }
+
+        function setFocusSequenceBadge(status, text) {
+            const badge = document.getElementById('focusSequenceStatus');
+            if (!badge) return;
+
+            badge.className = `status-badge status-${status}`;
+            badge.textContent = text;
+        }
+
+        function updateFocusStep(stageName, state, text) {
+            const config = focusStageConfig[stageName];
+            if (!config) return;
+
+            const step = document.getElementById(config.stepId);
+            const status = document.getElementById(config.statusId);
+            if (step) {
+                step.classList.remove('active', 'done', 'warning');
+                if (state) {
+                    step.classList.add(state);
+                }
+            }
+            if (status) {
+                status.textContent = text;
+            }
+        }
+
+        function resetFocusSteps() {
+            updateFocusStep('eyepiece', '', '待检测');
+            updateFocusStep('greenCross', '', '待检测');
+            setFocusSequenceBadge('stopped', '待开始');
+        }
+
+        function getControlCameraFrame(cameraId = 1) {
+            const preview = document.getElementById(`controlCameraPreview${cameraId}`);
+            const video = preview?.querySelector('video');
+            if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+                throw new Error('请先开启十字叉丝监控摄像头');
+            }
+
+            const canvas = document.createElement('canvas');
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            const ctx = canvas.getContext('2d');
+            ctx.translate(canvas.width, canvas.height);
+            ctx.rotate(Math.PI);
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            return canvas.toDataURL('image/jpeg', 0.86);
+        }
+
+        async function analyzeFocusFrame(target) {
+            const image = getControlCameraFrame(1);
+            const response = await fetch('/analyze_focus_quality', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ image, target })
+            });
+            return await response.json();
+        }
+
+        function focusScore(analysis) {
+            const score = Number(analysis?.score);
+            return Number.isFinite(score) ? score : 0;
+        }
+
+        function focusScoreText(analysis) {
+            return `${focusScore(analysis).toFixed(1)}%`;
+        }
+
+        function isFocusComplete(analysis) {
+            if (!analysis) return false;
+            if (analysis.is_clear) return true;
+            return focusScore(analysis) >= 100;
+        }
+
+        function reverseFocusAction(config, action) {
+            return action === config.forwardAction ? config.reverseAction : config.forwardAction;
+        }
+
+        function motorDisplayName(motorType) {
+            const names = {
+                eyepiece: '目镜调焦电机',
+                reserved: '目镜电机2',
+                collimator: '平行光管电机',
+                base: '底座电机'
+            };
+            return names[motorType] || motorType;
+        }
+
+        function actionDisplayName(action) {
+            const names = {
+                in: '调近',
+                out: '调远',
+                stop: '停止',
+                forward: '调近',
+                backward: '调远',
+                left: '左转',
+                right: '右转'
+            };
+            return names[action] || action;
+        }
+
+        async function pulseMotor(motorType, action, durationMs, options = {}) {
+            if (!options.silent) {
+                addLog(`${motorDisplayName(motorType)}: ${actionDisplayName(action)} ${Math.round(durationMs)}ms`, 'info');
+            }
+
+            const response = await fetch('/pulse_motor', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    motor: motorType,
+                    action,
+                    duration_ms: durationMs
+                })
+            });
+            const result = await response.json();
+            if (!result.success) {
+                if (options.throwOnError) {
+                    throw new Error(result.message || '脉冲控制失败');
+                }
+                return result;
+            }
+            updateStatus(motorType, 'stopped');
+            if (!options.silent) {
+                addLog(`${motorDisplayName(motorType)}: ${actionDisplayName(action)}完成并停止`, 'success');
+            }
+            if (runTimeInterval === undefined) {
+                startRunTimeCounter();
+            }
+            return result;
+        }
+
+        async function measureAfterPulse(config, action, durationMs, settleMs) {
+            await pulseMotor(config.motor, action, durationMs, {throwOnError: true});
+            await delay(settleMs);
+            const analysis = await analyzeFocusFrame(config.target);
+            if (!analysis.success) {
+                throw new Error(analysis.message || '清晰度检测失败');
+            }
+            return analysis;
+        }
+
+        async function runFocusStage(stageName, options = {}) {
+            const config = focusStageConfig[stageName];
+            if (!config) {
+                addLog('未知调焦阶段', 'error');
+                return false;
+            }
+
+            if (focusSequenceRunning && !options.fromSequence) {
+                addLog('分步调焦正在运行，请稍候', 'warning');
+                return false;
+            }
+
+            const maxAttempts = options.maxAttempts || config.maxAttempts || 14;
+            const settleMs = options.settleMs || config.settleMs || 420;
+            const minPulseMs = options.minPulseMs || config.minPulseMs || 90;
+            const minImprovement = options.minImprovement ?? config.minImprovement ?? 0.8;
+            let pulseMs = options.pulseMs || config.pulseMs || 260;
+
+            try {
+                updateFocusStep(stageName, 'active', '检测中');
+                setFocusSequenceBadge('running', '调焦中');
+                addLog(`${config.label}: 开始检测${config.targetLabel || '清晰度'}`, 'info');
+
+                let analysis = await analyzeFocusFrame(config.target);
+                if (!analysis.success) {
+                    updateFocusStep(stageName, 'warning', '检测失败');
+                    addLog(`${config.label}: ${analysis.message || '清晰度检测失败'}`, 'error');
+                    return false;
+                }
+
+                if (isFocusComplete(analysis)) {
+                    await controlMotor(config.motor, config.stopAction, {silent: true, throwOnError: true});
+                    updateFocusStep(stageName, 'done', `已清晰 ${focusScoreText(analysis)}`);
+                    updateStatus(config.motor, 'stopped');
+                    addLog(`${config.label}: ${config.clearText}`, 'success');
+                    return true;
+                }
+
+                let bestAnalysis = analysis;
+                let bestScore = focusScore(analysis);
+                let currentAction = config.forwardAction;
+
+                updateFocusStep(stageName, 'active', `试探方向 ${focusScoreText(bestAnalysis)}`);
+                addLog(`${config.label}: ${motorDisplayName(config.motor)} ${actionDisplayName(config.forwardAction)}试探 ${Math.round(pulseMs)}ms`, 'info');
+                const forwardAnalysis = await measureAfterPulse(config, config.forwardAction, pulseMs, settleMs);
+                addLog(`${config.label}: ${actionDisplayName(config.forwardAction)}后得分 ${focusScoreText(forwardAnalysis)}`, 'info');
+                if (isFocusComplete(forwardAnalysis)) {
+                    updateFocusStep(stageName, 'done', `已清晰 ${focusScoreText(forwardAnalysis)}`);
+                    addLog(`${config.label}: ${config.clearText}`, 'success');
+                    return true;
+                }
+
+                addLog(`${config.label}: ${motorDisplayName(config.motor)} ${actionDisplayName(config.reverseAction)}试探 ${Math.round(pulseMs)}ms`, 'info');
+                const reverseAnalysis = await measureAfterPulse(config, config.reverseAction, pulseMs, settleMs);
+                addLog(`${config.label}: ${actionDisplayName(config.reverseAction)}后得分 ${focusScoreText(reverseAnalysis)}`, 'info');
+                if (isFocusComplete(reverseAnalysis)) {
+                    updateFocusStep(stageName, 'done', `已清晰 ${focusScoreText(reverseAnalysis)}`);
+                    addLog(`${config.label}: ${config.clearText}`, 'success');
+                    return true;
+                }
+
+                const forwardScore = focusScore(forwardAnalysis);
+                const reverseScore = focusScore(reverseAnalysis);
+                if (forwardScore >= bestScore || reverseScore >= bestScore) {
+                    if (forwardScore >= reverseScore) {
+                        bestAnalysis = forwardAnalysis;
+                        bestScore = forwardScore;
+                        currentAction = config.forwardAction;
+                    } else {
+                        bestAnalysis = reverseAnalysis;
+                        bestScore = reverseScore;
+                        currentAction = config.reverseAction;
+                    }
+                } else {
+                    pulseMs = Math.max(minPulseMs, Math.round(pulseMs * 0.6));
+                    currentAction = config.forwardAction;
+                }
+                addLog(`${config.label}: 初始 ${focusScore(analysis).toFixed(1)}%，试探后最佳 ${bestScore.toFixed(1)}%`, 'info');
+
+                for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+                    updateFocusStep(stageName, 'active', `寻优 ${attempt}/${maxAttempts} ${bestScore.toFixed(1)}%`);
+                    const beforeScore = bestScore;
+                    addLog(`${config.label}: ${motorDisplayName(config.motor)} ${actionDisplayName(currentAction)} ${Math.round(pulseMs)}ms，第${attempt}次`, 'info');
+                    analysis = await measureAfterPulse(config, currentAction, pulseMs, settleMs);
+                    addLog(`${config.label}: 第${attempt}次得分 ${focusScoreText(analysis)}，此前最佳 ${beforeScore.toFixed(1)}%`, 'info');
+
+                    if (isFocusComplete(analysis)) {
+                        await controlMotor(config.motor, config.stopAction, {silent: true, throwOnError: true});
+                        updateFocusStep(stageName, 'done', `已清晰 ${focusScoreText(analysis)}`);
+                        updateStatus(config.motor, 'stopped');
+                        addLog(`${config.label}: ${config.clearText}`, 'success');
+                        return true;
+                    }
+
+                    const score = focusScore(analysis);
+                    if (score > bestScore + minImprovement) {
+                        bestScore = score;
+                        bestAnalysis = analysis;
+                        pulseMs = Math.min(config.pulseMs || 260, Math.round(pulseMs * 1.08));
+                        continue;
+                    }
+
+                    currentAction = reverseFocusAction(config, currentAction);
+                    pulseMs = Math.max(minPulseMs, Math.round(pulseMs * 0.62));
+                    addLog(`${config.label}: 分数未提升，改为${actionDisplayName(currentAction)}，脉冲缩短到 ${Math.round(pulseMs)}ms`, 'warning');
+                    if (pulseMs <= minPulseMs && Math.abs(score - bestScore) < minImprovement) {
+                        break;
+                    }
+                }
+
+                await controlMotor(config.motor, config.stopAction, {silent: true, throwOnError: true});
+                updateFocusStep(stageName, 'warning', `未达标 ${focusScoreText(bestAnalysis)}`);
+                updateStatus(config.motor, 'stopped');
+                addLog(`${config.label}: 已停止在最佳得分 ${bestScore.toFixed(1)}%，请手动微调后重试`, 'warning');
+                return false;
+            } catch (error) {
+                updateFocusStep(stageName, 'warning', '异常');
+                addLog(`${config.label}: ${error.message}`, 'error');
+                try {
+                    await controlMotor(config.motor, config.stopAction, {silent: true, throwOnError: true});
+                    updateStatus(config.motor, 'stopped');
+                } catch (stopError) {
+                    addLog(`${config.label}: 停止命令发送失败 ${stopError.message}`, 'error');
+                }
+                return false;
+            } finally {
+                if (!options.fromSequence) {
+                    const step = document.getElementById(config.stepId);
+                    const isClear = step?.classList.contains('done');
+                    setFocusSequenceBadge(isClear ? 'stopped' : 'error', isClear ? '已清晰' : '需复查');
+                }
+            }
+        }
+
+        async function runFocusSequence() {
+            if (focusSequenceRunning) {
+                return;
+            }
+
+            const button = document.getElementById('focusSequenceBtn');
+            focusSequenceRunning = true;
+            if (button) {
+                button.disabled = true;
+                button.textContent = '分步调焦中';
+            }
+
+            resetFocusSteps();
+            setFocusSequenceBadge('running', '调焦中');
+
+            try {
+                const eyepieceOk = await runFocusStage('eyepiece', {fromSequence: true});
+                if (!eyepieceOk) {
+                    setFocusSequenceBadge('error', '需复查');
+                    return;
+                }
+
+                const greenCrossOk = await runFocusStage('greenCross', {fromSequence: true});
+                if (!greenCrossOk) {
+                    setFocusSequenceBadge('error', '需复查');
+                    return;
+                }
+
+                setFocusSequenceBadge('stopped', '已完成');
+                addLog('分步骤调焦完成: 黑色准线与绿色十字叉丝均已清晰', 'success');
+            } finally {
+                focusSequenceRunning = false;
+                if (button) {
+                    button.disabled = false;
+                    button.textContent = '执行分步调焦';
+                }
+            }
+        }
+
+        async function fetchMotorStatus() {
+            try {
+                const response = await fetch('/get_motor_status');
+                const result = await response.json();
+                
+                if (result.success) {
+                    for (const motorType of controlMotorOrder) {
+                        if (result[motorType]) {
+                            const serverStatus = result[motorType].status;
+                            const currentStatus = motorStatus[motorType];
+                            
+                            // 如果当前状态是运行中，不覆盖为已停止（避免状态闪烁）
+                            if (currentStatus === 'running' && serverStatus === 'stopped') {
+                                continue;
+                            }
+                            
+                            // 检查是否有正在运行的模拟定时器，如果有就不更新状态
+                            if (!simulatedMotorTimers[motorType]) {
+                                updateStatus(motorType, serverStatus);
+                            }
+                        }
+                    }
+                }
+            } catch (error) {
+                console.error('获取电机状态失败:', error);
+            }
+        }
+
+        function addLog(message, type = 'info') {
+            const now = new Date();
+            const timeStr = now.toLocaleTimeString('zh-CN');
+            
+            const logEntry = {
+                time: timeStr,
+                message: message,
+                type: type
+            };
+            
+            logEntries.push(logEntry);
+            
+            if (logEntries.length > 100) {
+                logEntries = logEntries.slice(logEntries.length - 100);
+            }
+            
+            const entryDiv = document.createElement('div');
+            entryDiv.className = 'log-entry';
+            entryDiv.innerHTML = `<span class="log-time">[${timeStr}]</span><span class="log-${type}">${message}</span>`;
+            
+            if (!logContainerCache) {
+                logContainerCache = document.getElementById('logContainer');
+            }
+            
+            logContainerCache.appendChild(entryDiv);
+            logContainerCache.scrollTop = logContainerCache.scrollHeight;
+        }
+
+        async function controlMotor(motorType, action, options = {}) {
+            try {
+                const motorNames = {
+                    'eyepiece': '目镜',
+                    'collimator': '平行光管',
+                    'base': '底座',
+                    'reserved': '目镜电机2'
+                };
+                const actionNames = {
+                    'in': '调近',
+                    'out': '调远',
+                    'stop': '停止',
+                    'left': '左转',
+                    'right': '右转',
+                    'forward': '调近',
+                    'backward': '调远'
+                };
+                
+                if (!options.silent) {
+                    addLog(`${motorNames[motorType]}: ${actionNames[action] || action}`, 'info');
+                }
+                
+                // 如果有正在运行的模拟定时器，先清除
+                if (simulatedMotorTimers[motorType]) {
+                    clearTimeout(simulatedMotorTimers[motorType]);
+                    delete simulatedMotorTimers[motorType];
+                }
+                
+                const response = await fetch('/control_motor', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        motor: motorType,
+                        action: action
+                    })
+                });
+                
+                const result = await response.json();
+                
+                if (result.success) {
+                    if (!options.silent) {
+                        addLog(`${motorNames[motorType]} ${actionNames[action] || action}成功`, 'success');
+                    }
+                    
+                    // 先根据动作更新状态，提供即时反馈
+                    if (action === 'stop') {
+                        updateStatus(motorType, 'stopped');
+                    } else {
+                        updateStatus(motorType, 'running');
+                        
+                        // 如果是模拟模式，设置一个定时器自动停止
+                        if (result.simulated === true) {
+                            simulatedMotorTimers[motorType] = setTimeout(() => {
+                                updateStatus(motorType, 'stopped');
+                            }, 2000);
+                        }
+                    }
+                    
+
+                    
+                    if (runTimeInterval === undefined) {
+                        startRunTimeCounter();
+                    }
+                } else {
+                    if (!options.silent) {
+                        addLog(`${motorNames[motorType]}${action}失败: ${result.message}`, 'error');
+                    }
+                    updateStatus(motorType, 'error');
+                    if (options.throwOnError) {
+                        throw new Error(result.message || '电机控制失败');
+                    }
+                }
+                return result;
+            } catch (error) {
+                if (!options.silent) {
+                    addLog(`控制命令发送失败: ${error.message}`, 'error');
+                }
+                if (options.throwOnError) {
+                    throw error;
+                }
+                return {success: false, message: error.message};
+            }
+        }
+
+        async function emergencyStop() {
+            if (!confirm('确定要执行紧急停止吗？这将立即停止所有电机！')) {
+                return;
+            }
+
+            try {
+                addLog('⚠️ 执行紧急停止', 'warning');
+                
+                // 清除所有模拟定时器
+                for (const motorType in simulatedMotorTimers) {
+                    clearTimeout(simulatedMotorTimers[motorType]);
+                }
+                simulatedMotorTimers = {};
+                
+                const response = await fetch('/emergency_stop', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    }
+                });
+                
+                const result = await response.json();
+                
+                if (result.success) {
+                    addLog('✅ 所有电机已停止', 'success');
+                    updateStatus('eyepiece', 'stopped');
+                    updateStatus('collimator', 'stopped');
+                    updateStatus('base', 'stopped');
+                    updateStatus('reserved', 'stopped');
+                    stopRunTimeCounter();
+                } else {
+                    addLog('紧急停止失败', 'error');
+                }
+            } catch (error) {
+                addLog(`紧急停止命令发送失败: ${error.message}`, 'error');
+            }
+        }
+
+        function startRunTimeCounter() {
+            runTimeInterval = setInterval(() => {
+                runTimeSeconds++;
+                const hours = Math.floor(runTimeSeconds / 3600).toString().padStart(2, '0');
+                const minutes = Math.floor((runTimeSeconds % 3600) / 60).toString().padStart(2, '0');
+                const seconds = (runTimeSeconds % 60).toString().padStart(2, '0');
+                document.getElementById('runTime').textContent = `${hours}:${minutes}:${seconds}`;
+            }, 1000);
+        }
+
+        function stopRunTimeCounter() {
+            if (runTimeInterval) {
+                clearInterval(runTimeInterval);
+                runTimeInterval = undefined;
+            }
+        }
+
+        async function checkConnection() {
+            try {
+                const response = await fetch('/check_connection');
+                const result = await response.json();
+                
+                if (result.connected) {
+                    const connectionDisplay = document.getElementById('connectionStatus');
+                    if (connectionDisplay.innerHTML !== '🟢 已连接') {
+                        connectionDisplay.innerHTML = '🟢 已连接';
+                        const logKey = 'connected';
+                        if (lastConnectionLog !== logKey) {
+                            addLog('系统已连接到分光计控制器', 'success');
+                            lastConnectionLog = logKey;
+                        }
+                    }
+                } else {
+                    const connectionDisplay = document.getElementById('connectionStatus');
+                    if (connectionDisplay.innerHTML !== '🔴 未连接') {
+                        connectionDisplay.innerHTML = '🔴 未连接';
+                        const logKey = 'disconnected';
+                        if (lastConnectionLog !== logKey) {
+                            addLog('未检测到分光计控制器连接', 'warning');
+                            lastConnectionLog = logKey;
+                        }
+                    }
+                }
+            } catch (error) {
+                const connectionDisplay = document.getElementById('connectionStatus');
+                if (connectionDisplay.innerHTML !== '🔴 未连接') {
+                    connectionDisplay.innerHTML = '🔴 未连接';
+                }
+            }
+        }
+
+        async function refreshSerialPorts() {
+            try {
+                const response = await fetch('/list_serial_ports');
+                const result = await response.json();
+                
+                const select = document.getElementById('serialPortSelect');
+                select.innerHTML = '<option value="">选择串口</option>';
+                
+                if (result.success && result.ports.length > 0) {
+                    result.ports.forEach(port => {
+                        const option = document.createElement('option');
+                        option.value = port.device;
+                        option.textContent = `${port.device} - ${port.description || port.name || '未知设备'}`;
+                        select.appendChild(option);
+                    });
+                    addLog(`已检测到 ${result.ports.length} 个串口设备`, 'info');
+                } else {
+                    addLog('未检测到串口设备', 'warning');
+                }
+            } catch (error) {
+                addLog('获取串口列表失败: ' + error.message, 'error');
+            }
+        }
+
+        async function connectToSerial() {
+            let port = document.getElementById('serialPortSelect').value;
+            const customPort = document.getElementById('customSerialPort').value.trim();
+            
+            if (customPort) {
+                port = customPort;
+            }
+
+            const comMatch = port.match(/^com\s*(\d+)$/i);
+            if (comMatch) {
+                port = `COM${comMatch[1]}`;
+            }
+            
+            if (!port) {
+                alert('请先选择串口或输入串口名称');
+                return;
+            }
+            
+            try {
+                const response = await fetch('/connect_serial', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ port: port })
+                });
+                
+                const result = await response.json();
+                
+                if (result.success) {
+                    addLog(result.message, 'success');
+                    document.getElementById('connectionStatus').innerHTML = '🟢 已连接';
+                    lastConnectionLog = 'connected';
+                } else {
+                    addLog('连接失败: ' + result.message, 'error');
+                    if (Array.isArray(result.available_ports)) {
+                        const portsText = result.available_ports.length > 0 ? result.available_ports.join('、') : '无';
+                        addLog('当前系统可用串口: ' + portsText, 'warning');
+                    }
+                }
+            } catch (error) {
+                addLog('连接失败: ' + error.message, 'error');
+            }
+        }
+
+        async function controlPopulateCameraSelects() {
+            try {
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                const videoDevices = devices.filter(d => d.kind === 'videoinput');
+                
+                for (let i = 1; i <= 1; i++) {
+                    const select = document.getElementById(`controlCameraSelect${i}`);
+                    if (!select) continue;
+                    
+                    select.innerHTML = '<option value="">选择摄像头</option>';
+                    
+                    videoDevices.forEach((device, index) => {
+                        const option = document.createElement('option');
+                        option.value = device.deviceId;
+                        option.textContent = device.label || `摄像头 ${index + 1}`;
+                        select.appendChild(option);
+                    });
+                    
+                    if (controlCameraDevices[i]?.deviceId) {
+                        select.value = controlCameraDevices[i].deviceId;
+                    }
+                }
+                
+            } catch (error) {
+                console.error('获取摄像头列表失败:', error);
+            }
+        }
+
+        async function controlToggleCamera(cameraId) {
+            const preview = document.getElementById(`controlCameraPreview${cameraId}`);
+            const toggleBtn = document.getElementById(`controlCamera${cameraId}Toggle`);
+            
+            if (controlCameraStreams[cameraId]) {
+                controlCameraStreams[cameraId].getTracks().forEach(track => track.stop());
+                controlCameraStreams[cameraId] = null;
+                toggleBtn.textContent = '开启';
+                toggleBtn.classList.remove('active');
+                
+                preview.innerHTML = `
+                    <div class="placeholder">
+                        <div class="icon">📷</div>
+                        <div>点击开启 - 观察十字叉丝</div>
+                    </div>
+                `;
+                return;
+            }
+            
+            try {
+                const constraints = {
+                    video: {
+                        deviceId: controlCameraDevices[cameraId] ? {exact: controlCameraDevices[cameraId].deviceId} : undefined,
+                        facingMode: controlCameraDevices[cameraId] ? undefined : 'environment',
+                        width: { ideal: 1920, min: 1280 },
+                        height: { ideal: 1080, min: 720 }
+                    }
+                };
+                
+                const stream = await navigator.mediaDevices.getUserMedia(constraints);
+                controlCameraStreams[cameraId] = stream;
+                
+                const video = document.createElement('video');
+                video.srcObject = stream;
+                video.autoplay = true;
+                video.playsInline = true;
+                
+                preview.innerHTML = '';
+                preview.appendChild(video);
+                
+                toggleBtn.textContent = '关闭';
+                toggleBtn.classList.add('active');
+                
+                setTimeout(() => {
+                    controlPopulateCameraSelects();
+                }, 500);
+            } catch (error) {
+                alert(`无法开启摄像头 ${cameraId}: ${error.message}`);
+            }
+        }
+
+        async function controlSelectCamera(cameraId) {
+            const select = document.getElementById(`controlCameraSelect${cameraId}`);
+            const selectedDeviceId = select.value;
+            
+            if (!selectedDeviceId) {
+                return;
+            }
+            
+            try {
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                const selectedDevice = devices.find(d => d.deviceId === selectedDeviceId);
+                
+                if (!selectedDevice) {
+                    alert('未找到选定的摄像头设备');
+                    return;
+                }
+                
+                controlCameraDevices[cameraId] = selectedDevice;
+                
+                if (controlCameraStreams[cameraId]) {
+                    controlCameraStreams[cameraId].getTracks().forEach(track => track.stop());
+                }
+                
+                const constraints = {
+                    video: {
+                        deviceId: {exact: selectedDevice.deviceId},
+                        width: { ideal: 1920, min: 1280 },
+                        height: { ideal: 1080, min: 720 }
+                    }
+                };
+                
+                const stream = await navigator.mediaDevices.getUserMedia(constraints);
+                controlCameraStreams[cameraId] = stream;
+                
+                const preview = document.getElementById(`controlCameraPreview${cameraId}`);
+                const video = preview.querySelector('video');
+                if (video) {
+                    video.srcObject = stream;
+                }
+                
+                const toggleBtn = document.getElementById(`controlCamera${cameraId}Toggle`);
+                if (toggleBtn) {
+                    toggleBtn.textContent = '关闭';
+                    toggleBtn.classList.add('active');
+                }
+                
+                console.log(`摄像头 ${cameraId} 已选择: ${selectedDevice.label || selectedDevice.deviceId}`);
+                
+                setTimeout(() => {
+                    controlPopulateCameraSelects();
+                }, 500);
+                
+            } catch (error) {
+                alert(`选择摄像头失败: ${error.message || '无法启动视频源'}`);
+            }
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            checkConnection();
+            controlPopulateCameraSelects();
+            fetchMotorStatus();
+            
+            setInterval(checkConnection, 5000);
+            motorStatusInterval = setInterval(fetchMotorStatus, 2000);
+        });
+        
+        function handleLogout() {
+            location.href = '/logout';
+        }
+    </script>
+</body>
+</html>

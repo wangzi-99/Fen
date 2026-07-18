@@ -1,0 +1,2110 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>分光计实验报告 - 操作评分系统</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
+    <link rel="stylesheet" href="/static/instrument-ui.css?v=qa-db-20260614-2">
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/contrib/auto-render.min.js"></script>
+    <script src="/static/history-storage.js?v=qa-db-20260614-2"></script>
+    <style>
+        @media print {
+            html,
+            body {
+                background: #ffffff !important;
+            }
+
+            body * {
+                visibility: hidden;
+            }
+
+            .container {
+                max-width: none !important;
+                margin: 0 !important;
+                padding: 0 !important;
+            }
+
+            .report-container, .report-container * {
+                visibility: visible;
+            }
+
+            .report-container {
+                position: absolute;
+                left: 0;
+                top: 0;
+                width: 100%;
+                overflow: visible !important;
+                border-radius: 0 !important;
+                box-shadow: none !important;
+            }
+
+            .header,
+            .btn-print,
+            .btn-calculate,
+            .btn-submit,
+            .btn-open-drawer,
+            .drawer-overlay,
+            .side-drawer,
+            .report-actions,
+            .grade-result,
+            .feedback-section,
+            .success-message,
+            .report-save-panel {
+                display: none !important;
+            }
+
+            .answer-input {
+                overflow: visible !important;
+                resize: none !important;
+                white-space: pre-wrap !important;
+                print-color-adjust: exact;
+                -webkit-print-color-adjust: exact;
+            }
+
+            .formula-box,
+            .data-table {
+                break-inside: avoid;
+                page-break-inside: avoid;
+            }
+
+            @page {
+                size: A4;
+                margin: 2cm;
+            }
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Times New Roman', 'SimSun', serif;
+            background: linear-gradient(135deg, #f5f7fa 0%, #e4e8ec 100%);
+            min-height: 100vh;
+            color: #333;
+        }
+
+        .drawer-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.5);
+            z-index: 1000;
+            display: none;
+        }
+
+        .drawer-overlay.active {
+            display: block;
+        }
+
+        .side-drawer {
+            position: fixed;
+            top: 0;
+            right: 0;
+            width: 400px;
+            height: 100dvh;
+            max-height: 100dvh;
+            background: white;
+            box-shadow: -4px 0 20px rgba(0, 0, 0, 0.15);
+            transition: transform 0.3s ease, opacity 0.2s ease;
+            z-index: 1001;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            overscroll-behavior: contain;
+            opacity: 0;
+            pointer-events: none;
+            transform: translateX(105%);
+        }
+
+        .side-drawer.open {
+            opacity: 1;
+            pointer-events: auto;
+            transform: translateX(0);
+        }
+
+        .drawer-header {
+            padding: 20px;
+            background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+            color: white;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex: 0 0 auto;
+        }
+
+        .drawer-header h3 {
+            font-size: 16px;
+            font-weight: 600;
+        }
+
+        .btn-close-drawer {
+            width: 32px;
+            height: 32px;
+            border: none;
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
+            border-radius: 50%;
+            font-size: 18px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .btn-close-drawer:hover {
+            background: rgba(255, 255, 255, 0.3);
+        }
+
+        .drawer-content {
+            flex: 1 1 auto;
+            min-height: 0;
+            overflow: hidden;
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .drawer-tabs {
+            display: flex;
+            border-bottom: 2px solid #e2e8f0;
+            margin-bottom: 16px;
+            flex: 0 0 auto;
+        }
+
+        .drawer-tab {
+            flex: 1;
+            padding: 10px;
+            text-align: center;
+            font-size: 14px;
+            font-weight: 500;
+            color: #64748b;
+            cursor: pointer;
+            border-bottom: 2px solid transparent;
+            transition: all 0.2s ease;
+        }
+
+        .drawer-tab.active {
+            color: #2563eb;
+            border-bottom-color: #2563eb;
+        }
+
+        .history-select-list {
+            display: flex;
+            flex-direction: column;
+            flex: 1 1 auto;
+            gap: 12px;
+            min-height: 0;
+            overflow-y: auto;
+            padding-right: 4px;
+            overscroll-behavior: contain;
+        }
+
+        .history-select-item {
+            padding: 14px;
+            background: #f8fafc;
+            border-radius: 10px;
+            border: 2px solid #e2e8f0;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            position: relative;
+        }
+
+        .history-select-item:hover {
+            border-color: #2563eb;
+            background: #eff6ff;
+        }
+
+        .history-select-item.selected {
+            border-color: #2563eb;
+            background: #eff6ff;
+        }
+
+        .history-select-item.selected::before {
+            content: '✓';
+            position: absolute;
+            top: 8px;
+            right: 12px;
+            width: 20px;
+            height: 20px;
+            background: #2563eb;
+            color: white;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px;
+        }
+
+        .history-item-header {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 8px;
+        }
+
+        .history-item-camera {
+            font-size: 12px;
+            color: #64748b;
+            background: rgba(100, 116, 139, 0.1);
+            padding: 2px 8px;
+            border-radius: 10px;
+        }
+
+        .history-item-time {
+            font-size: 12px;
+            color: #94a3b8;
+        }
+
+        .history-item-content {
+            display: flex;
+            gap: 12px;
+            align-items: center;
+        }
+
+        .history-item-image {
+            width: 60px;
+            height: 60px;
+            border-radius: 8px;
+            overflow: hidden;
+            flex-shrink: 0;
+        }
+
+        .history-item-image img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .history-item-result {
+            flex: 1;
+        }
+
+        .history-item-title {
+            font-size: 13px;
+            font-weight: 600;
+            color: #1e293b;
+            margin-bottom: 4px;
+        }
+
+        .history-item-text {
+            font-size: 12px;
+            color: #64748b;
+            line-height: 1.4;
+        }
+
+        .btn-import {
+            margin-top: 16px;
+            padding: 12px;
+            width: 100%;
+            background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+            color: white;
+            border: none;
+            border-radius: 10px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .btn-import:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
+        }
+
+        .header {
+            background: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%);
+            color: white;
+            padding: 16px 24px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+
+        .header-left h1 {
+            font-size: 20px;
+            font-weight: 600;
+        }
+
+        .header-left p {
+            font-size: 13px;
+            opacity: 0.8;
+            margin-top: 2px;
+        }
+
+        .header-right {
+            display: flex;
+            gap: 12px;
+        }
+
+        .btn-nav {
+            padding: 10px 20px;
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 14px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+        }
+
+        .btn-nav:hover {
+            background: rgba(255, 255, 255, 0.3);
+        }
+
+        .btn-print {
+            padding: 10px 20px;
+            background: #f59e0b;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 14px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .btn-print:hover {
+            background: #d97706;
+        }
+
+        .container {
+            max-width: 900px;
+            margin: 24px auto;
+            padding: 0 16px;
+        }
+
+        .report-container {
+            background: white;
+            border-radius: 16px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+            overflow: hidden;
+        }
+
+        .report-header {
+            background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+            color: white;
+            padding: 32px;
+            text-align: center;
+        }
+
+        .report-header h1 {
+            font-size: 24px;
+            font-weight: 700;
+            margin-bottom: 8px;
+        }
+
+        .report-header p {
+            font-size: 14px;
+            opacity: 0.9;
+        }
+
+        .student-info {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 16px;
+            padding: 20px 32px;
+            background: #f8fafc;
+            border-bottom: 1px solid #e2e8f0;
+        }
+
+        .info-item {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .info-label {
+            font-size: 12px;
+            color: #64748b;
+            margin-bottom: 4px;
+        }
+
+        .info-value {
+            font-size: 14px;
+            font-weight: 500;
+            color: #1e293b;
+        }
+
+        .info-value input {
+            width: 100%;
+            padding: 6px 10px;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            font-size: 14px;
+            font-family: inherit;
+        }
+
+        .section {
+            padding: 24px 32px;
+            border-bottom: 1px solid #e2e8f0;
+        }
+
+        .section:last-child {
+            border-bottom: none;
+        }
+
+        .section-header {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 20px;
+            padding-bottom: 12px;
+            border-bottom: 2px solid #2563eb;
+        }
+
+        .section-badge {
+            width: 32px;
+            height: 32px;
+            background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+            color: white;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+            font-weight: 600;
+        }
+
+        .section-title {
+            font-size: 18px;
+            font-weight: 600;
+            color: #1e293b;
+        }
+
+        .section-score {
+            margin-left: auto;
+            padding: 4px 12px;
+            background: #eff6ff;
+            color: #2563eb;
+            border-radius: 20px;
+            font-size: 13px;
+            font-weight: 500;
+        }
+
+        .question {
+            margin-bottom: 24px;
+        }
+
+        .question:last-child {
+            margin-bottom: 0;
+        }
+
+        .question-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+        }
+
+        .question-title {
+            font-size: 15px;
+            font-weight: 600;
+            color: #334155;
+        }
+
+        .question-points {
+            padding: 4px 10px;
+            background: #fef3c7;
+            color: #d97706;
+            border-radius: 16px;
+            font-size: 12px;
+            font-weight: 500;
+        }
+
+        .question-description {
+            font-size: 14px;
+            color: #64748b;
+            margin-bottom: 12px;
+            line-height: 1.6;
+        }
+
+        .answer-input {
+            width: 100%;
+            min-height: 100px;
+            padding: 14px;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            font-size: 14px;
+            font-family: inherit;
+            resize: vertical;
+            transition: border-color 0.2s ease;
+            line-height: 1.6;
+        }
+
+        .answer-input:focus {
+            outline: none;
+            border-color: #2563eb;
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+        }
+
+        .answer-input.short {
+            min-height: 60px;
+        }
+
+        .checkbox-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 12px;
+        }
+
+        .checkbox-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 12px 14px;
+            background: #f8fafc;
+            border: 2px solid #e2e8f0;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .checkbox-item:hover {
+            border-color: #2563eb;
+            background: #eff6ff;
+        }
+
+        .checkbox-item.selected {
+            border-color: #2563eb;
+            background: #eff6ff;
+        }
+
+        .checkbox-box {
+            width: 18px;
+            height: 18px;
+            border: 2px solid #cbd5e1;
+            border-radius: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+
+        .checkbox-item.selected .checkbox-box {
+            background: #2563eb;
+            border-color: #2563eb;
+        }
+
+        .checkbox-box::after {
+            content: '';
+            display: none;
+        }
+
+        .checkbox-item.selected .checkbox-box::after {
+            display: block;
+            content: '✓';
+            color: white;
+            font-size: 12px;
+        }
+
+        .checkbox-text {
+            font-size: 14px;
+            color: #334155;
+        }
+
+        .answer-options {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .option-item {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 14px;
+            background: #f8fafc;
+            border: 2px solid #e2e8f0;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .option-item:hover {
+            border-color: #2563eb;
+            background: #eff6ff;
+        }
+
+        .option-item.selected {
+            border-color: #2563eb;
+            background: #eff6ff;
+        }
+
+        .option-radio {
+            width: 18px;
+            height: 18px;
+            border: 2px solid #cbd5e1;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+
+        .option-item.selected .option-radio {
+            border-color: #2563eb;
+        }
+
+        .option-radio::after {
+            content: '';
+            display: none;
+            width: 10px;
+            height: 10px;
+            background: #2563eb;
+            border-radius: 50%;
+        }
+
+        .option-item.selected .option-radio::after {
+            display: block;
+        }
+
+        .option-text {
+            font-size: 14px;
+            color: #334155;
+        }
+
+        .data-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 12px;
+            font-size: 13px;
+        }
+
+        .data-table th, .data-table td {
+            padding: 12px;
+            text-align: center;
+            border: 1px solid #e2e8f0;
+        }
+
+        .data-table th {
+            background: #f8fafc;
+            font-weight: 600;
+            color: #475569;
+        }
+
+        .data-table input {
+            width: 100%;
+            padding: 8px;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            font-size: 13px;
+            text-align: center;
+        }
+
+        .data-table input:focus {
+            outline: none;
+            border-color: #2563eb;
+        }
+
+        .btn-open-drawer {
+            margin-top: 10px;
+            padding: 8px 16px;
+            background: #f1f5f9;
+            color: #64748b;
+            border: none;
+            border-radius: 8px;
+            font-size: 13px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .btn-open-drawer:hover {
+            background: #e2e8f0;
+            color: #334155;
+        }
+
+        .calc-result {
+            margin-top: 16px;
+            padding: 16px;
+            background: #eff6ff;
+            border-radius: 10px;
+            border-left: 4px solid #2563eb;
+        }
+
+        .calc-result h4 {
+            font-size: 14px;
+            color: #1e293b;
+            margin-bottom: 10px;
+        }
+
+        .calc-result p {
+            font-size: 14px;
+            color: #64748b;
+            line-height: 1.6;
+        }
+
+        .formula-box {
+            padding: 16px;
+            background: #f8fafc;
+            border-radius: 10px;
+            margin-bottom: 16px;
+            font-size: 14px;
+            line-height: 1.8;
+        }
+
+        .formula-title {
+            font-weight: 600;
+            color: #1e293b;
+            margin-bottom: 12px;
+        }
+
+        .report-actions {
+            display: flex;
+            justify-content: center;
+            gap: 16px;
+            padding: 24px 32px;
+            background: #f8fafc;
+        }
+
+        .btn-calculate, .btn-submit {
+            padding: 14px 32px;
+            border: none;
+            border-radius: 10px;
+            font-size: 15px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .btn-calculate {
+            background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+            color: white;
+        }
+
+        .btn-calculate:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
+        }
+
+        .btn-submit {
+            background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+            color: white;
+        }
+
+        .btn-submit:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
+        }
+
+        .grade-result {
+            display: none;
+            margin-top: 24px;
+            padding: 24px;
+            background: linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%);
+            border-radius: 12px;
+            border: 1px solid #bbf7d0;
+        }
+
+        .grade-result.show {
+            display: block;
+        }
+
+        .grade-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+
+        .grade-title {
+            font-size: 16px;
+            font-weight: 600;
+            color: #1e293b;
+        }
+
+        .grade-score {
+            font-size: 28px;
+            font-weight: 700;
+            color: #16a34a;
+        }
+
+        .grade-level {
+            padding: 4px 12px;
+            background: #10b981;
+            color: white;
+            border-radius: 20px;
+            font-size: 13px;
+            font-weight: 500;
+        }
+
+        .score-details {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 16px;
+        }
+
+        .score-detail {
+            text-align: center;
+            padding: 12px;
+            background: white;
+            border-radius: 8px;
+        }
+
+        .score-detail-label {
+            font-size: 12px;
+            color: #64748b;
+            margin-bottom: 4px;
+        }
+
+        .score-detail-value {
+            font-size: 18px;
+            font-weight: 600;
+            color: #2563eb;
+        }
+
+        .feedback-section {
+            display: none;
+            margin-top: 24px;
+        }
+
+        .feedback-section.show {
+            display: block;
+        }
+
+        .feedback-section h3 {
+            font-size: 16px;
+            font-weight: 600;
+            color: #1e293b;
+            margin-bottom: 16px;
+        }
+
+        .feedback-list {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .feedback-item {
+            padding: 14px;
+            background: #f8fafc;
+            border-radius: 10px;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+        }
+
+        .feedback-content {
+            flex: 1;
+        }
+
+        .feedback-question {
+            font-size: 14px;
+            font-weight: 500;
+            color: #1e293b;
+            margin-bottom: 4px;
+        }
+
+        .feedback-comment {
+            font-size: 13px;
+            color: #64748b;
+        }
+
+        .feedback-score {
+            font-size: 16px;
+            font-weight: 600;
+            color: #2563eb;
+            margin-left: 12px;
+        }
+
+        .success-message {
+            display: none;
+            margin-top: 24px;
+            padding: 16px;
+            background: #f0fdf4;
+            border: 1px solid #bbf7d0;
+            border-radius: 10px;
+            color: #16a34a;
+            font-size: 14px;
+            text-align: center;
+        }
+
+        .success-message.show {
+            display: block;
+        }
+
+        .report-save-panel {
+            display: none;
+            margin: 24px 32px 0;
+            padding: 16px;
+            border: 1px solid #bbf7d0;
+            border-radius: 10px;
+            background: #f0fdf4;
+            color: #14532d;
+        }
+
+        .report-save-panel.show {
+            display: block;
+        }
+
+        .report-save-panel h3 {
+            margin: 0 0 8px;
+            font-size: 15px;
+            color: #14532d;
+        }
+
+        .report-save-path {
+            margin-top: 8px;
+            padding: 8px 10px;
+            border: 1px solid #bbf7d0;
+            border-radius: 8px;
+            background: #ffffff;
+            color: #166534;
+            font-family: Consolas, "Microsoft YaHei UI", monospace;
+            font-size: 12px;
+            word-break: break-all;
+        }
+
+        .report-save-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 12px;
+        }
+
+        .report-save-actions button,
+        .report-save-actions a {
+            min-height: 36px;
+            padding: 0 14px;
+            border: 1px solid #86efac;
+            border-radius: 8px;
+            background: #ffffff;
+            color: #166534;
+            font-size: 13px;
+            font-weight: 600;
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+        }
+
+        .report-save-actions .btn-new-experiment {
+            background: #0c7b57;
+            border-color: #0c7b57;
+            color: #ffffff;
+        }
+
+        .report-save-note {
+            margin-top: 8px;
+            color: #4d7c0f;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body class="ui-grading">
+    <div class="drawer-overlay" id="drawerOverlay" onclick="closeDrawer()"></div>
+    <div class="side-drawer" id="sideDrawer">
+        <div class="drawer-header">
+            <h3 id="drawerTitle">历史记录</h3>
+            <button class="btn-close-drawer" onclick="closeDrawer()">×</button>
+        </div>
+        <div class="drawer-content">
+            <div class="drawer-tabs">
+                <div class="drawer-tab active" id="tabRecognition" onclick="switchDrawerTab('recognition')">识别记录</div>
+                <div class="drawer-tab" id="tabChat" onclick="switchDrawerTab('chat')">问答记录</div>
+            </div>
+            <div id="recognitionHistoryList" class="history-select-list"></div>
+            <div id="chatHistoryList" class="history-select-list" style="display: none;"></div>
+            <button class="btn-import" id="btnImportData" onclick="importSelectedData()" style="display: none;">导入数据</button>
+        </div>
+    </div>
+
+    <div class="header">
+        <div class="header-left">
+            <h1>分光计实验评分系统</h1>
+            <p>导入识别数据，完成实验报告与评分反馈</p>
+        </div>
+        <div class="header-right">
+            <a href="/index" class="btn-nav">主工作台</a>
+            <a href="/control" class="btn-nav">操控系统</a>
+            <button class="btn-print" onclick="printReport()">打印报告</button>
+            <button class="btn-nav" onclick="handleLogout()">退出登录</button>
+        </div>
+    </div>
+
+    <div class="container">
+        <div class="report-container">
+            <div class="report-header">
+                <h1>分光计测棱镜顶角实验报告</h1>
+                <p>识别数据、实验原理、计算过程与评分反馈集中在一份报告中</p>
+            </div>
+
+            <div class="student-info">
+                <div class="info-item">
+                    <span class="info-label">姓名</span>
+                    <input type="text" id="studentName" class="info-value" placeholder="请输入姓名">
+                </div>
+                <div class="info-item">
+                    <span class="info-label">学号</span>
+                    <input type="text" id="studentId" class="info-value" placeholder="请输入学号">
+                </div>
+                <div class="info-item">
+                    <span class="info-label">班级</span>
+                    <input type="text" id="studentClass" class="info-value" placeholder="请输入班级">
+                </div>
+                <div class="info-item">
+                    <span class="info-label">实验日期</span>
+                    <input type="text" id="experimentDate" class="info-value" placeholder="YYYY-MM-DD">
+                </div>
+            </div>
+
+            <div class="section">
+                <div class="section-header">
+                    <div class="section-badge">1</div>
+                    <div class="section-title">实验目的</div>
+                    <div class="section-score">共 15 分</div>
+                </div>
+
+                <div class="question">
+                    <div class="question-header">
+                        <div class="question-title">1.1 实验目的</div>
+                        <div class="question-points">8 分</div>
+                    </div>
+                    <div class="question-description">请简述本实验的主要目的。</div>
+                    <textarea class="answer-input short" id="q1_1" placeholder="请输入答案..."></textarea>
+                    <button class="btn-open-drawer" onclick="openHistoryDrawer('chat', 'q1_1')">
+                        获取提示
+                    </button>
+                </div>
+
+                <div class="question">
+                    <div class="question-header">
+                        <div class="question-title">1.2 实验要求</div>
+                        <div class="question-points">7 分</div>
+                    </div>
+                    <div class="question-description">分光计调节需要满足哪些基本要求？（多选）</div>
+                    <div class="checkbox-grid">
+                        <div class="checkbox-item" data-q="q1_2" data-value="A" data-points="2">
+                            <div class="checkbox-box"></div>
+                            <span class="checkbox-text">望远镜能接收平行光</span>
+                        </div>
+                        <div class="checkbox-item" data-q="q1_2" data-value="B" data-points="2">
+                            <div class="checkbox-box"></div>
+                            <span class="checkbox-text">平行光管能发出平行光</span>
+                        </div>
+                        <div class="checkbox-item" data-q="q1_2" data-value="C" data-points="2">
+                            <div class="checkbox-box"></div>
+                            <span class="checkbox-text">望远镜与平行光管光轴共轴且垂直于中心轴</span>
+                        </div>
+                        <div class="checkbox-item" data-q="q1_2" data-value="D" data-points="1">
+                            <div class="checkbox-box"></div>
+                            <span class="checkbox-text">望远镜焦距调至最小值</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="section">
+                <div class="section-header">
+                    <div class="section-badge">2</div>
+                    <div class="section-title">实验原理</div>
+                    <div class="section-score">共 20 分</div>
+                </div>
+
+                <div class="question">
+                    <div class="question-header">
+                        <div class="question-title">2.1 分光计测顶角原理</div>
+                        <div class="question-points">10 分</div>
+                    </div>
+                    <div class="question-description">简述自准直法测量棱镜顶角的原理，并写出相关公式。</div>
+                    <div class="formula-box">
+                        <div class="formula-title">参考公式：</div>
+                        <p>棱镜顶角计算公式：</p>
+                        <p style="text-align: center; margin: 10px 0;">\[\alpha = 180^\circ - \frac{1}{2}\left(|\theta_2 - \theta_1|\right)\]</p>
+                        <p>其中：</p>
+                        <ul style="margin-left: 20px; margin-top: 10px;">
+                            <li>\(\theta_1\)：望远镜在位置I时的读数</li>
+                            <li>\(\theta_2\)：望远镜在位置II时的读数</li>
+                            <li>\(\alpha\)：棱镜顶角</li>
+                        </ul>
+                    </div>
+                    <textarea class="answer-input" id="q2_1" placeholder="请输入答案..."></textarea>
+                    <button class="btn-open-drawer" onclick="openHistoryDrawer('chat', 'q2_1')">
+                        获取提示
+                    </button>
+                </div>
+
+                <div class="question">
+                    <div class="question-header">
+                        <div class="question-title">2.2 各半调节法原理</div>
+                        <div class="question-points">10 分</div>
+                    </div>
+                    <div class="question-description">请解释各半调节法的原理，以及为什么要采用这种方法调节望远镜光轴垂直于中心轴。</div>
+                    <textarea class="answer-input" id="q2_2" placeholder="请输入答案..."></textarea>
+                    <button class="btn-open-drawer" onclick="openHistoryDrawer('chat', 'q2_2')">
+                        获取提示
+                    </button>
+                </div>
+            </div>
+
+            <div class="section">
+                <div class="section-header">
+                    <div class="section-badge">3</div>
+                    <div class="section-title">实验仪器</div>
+                    <div class="section-score">共 10 分</div>
+                </div>
+
+                <div class="question">
+                    <div class="question-header">
+                        <div class="question-title">3.1 主要仪器</div>
+                        <div class="question-points">5 分</div>
+                    </div>
+                    <div class="question-description">列出本实验所用的主要仪器设备。</div>
+                    <textarea class="answer-input short" id="q3_1" placeholder="请输入答案..."></textarea>
+                    <button class="btn-open-drawer" onclick="openHistoryDrawer('chat', 'q3_1')">
+                        获取提示
+                    </button>
+                </div>
+
+                <div class="question">
+                    <div class="question-header">
+                        <div class="question-title">3.2 仪器调试</div>
+                        <div class="question-points">5 分</div>
+                    </div>
+                    <div class="question-description">简述平行光管的调节步骤。</div>
+                    <textarea class="answer-input short" id="q3_2" placeholder="请输入答案..."></textarea>
+                    <button class="btn-open-drawer" onclick="openHistoryDrawer('chat', 'q3_2')">
+                        获取提示
+                    </button>
+                </div>
+            </div>
+
+            <div class="section">
+                <div class="section-header">
+                    <div class="section-badge">4</div>
+                    <div class="section-title">实验步骤</div>
+                    <div class="section-score">共 15 分</div>
+                </div>
+
+                <div class="question">
+                    <div class="question-header">
+                        <div class="question-title">4.1 望远镜调节</div>
+                        <div class="question-points">5 分</div>
+                    </div>
+                    <div class="question-description">简述用自准直法调节望远镜光轴垂直于中心轴的步骤。</div>
+                    <textarea class="answer-input" id="q4_1" placeholder="请输入答案..."></textarea>
+                    <button class="btn-open-drawer" onclick="openHistoryDrawer('chat', 'q4_1')">
+                        获取提示
+                    </button>
+                </div>
+
+                <div class="question">
+                    <div class="question-header">
+                        <div class="question-title">4.2 顶角测量</div>
+                        <div class="question-points">5 分</div>
+                    </div>
+                    <div class="question-description">简述测量棱镜顶角的步骤。</div>
+                    <textarea class="answer-input" id="q4_2" placeholder="请输入答案..."></textarea>
+                    <button class="btn-open-drawer" onclick="openHistoryDrawer('chat', 'q4_2')">
+                        获取提示
+                    </button>
+                </div>
+
+                <div class="question">
+                    <div class="question-header">
+                        <div class="question-title">4.3 数据读取</div>
+                        <div class="question-points">5 分</div>
+                    </div>
+                    <div class="question-description">如何读取分光计游标盘上的读数？需要注意哪些问题？</div>
+                    <textarea class="answer-input short" id="q4_3" placeholder="请输入答案..."></textarea>
+                    <button class="btn-open-drawer" onclick="openHistoryDrawer('chat', 'q4_3')">
+                        获取提示
+                    </button>
+                </div>
+            </div>
+
+            <div class="section">
+                <div class="section-header">
+                    <div class="section-badge">5</div>
+                    <div class="section-title">数据测量与记录</div>
+                    <div class="section-score">共 20 分</div>
+                </div>
+
+                <div class="question">
+                    <div class="question-header">
+                        <div class="question-title">5.1 棱镜顶角测量数据</div>
+                        <div class="question-points">14 分</div>
+                    </div>
+                    <div class="question-description">请记录测量棱镜顶角时的表盘读数。点击下方按钮可从识别历史导入表盘读数。</div>
+                    <button class="btn-open-drawer" onclick="openHistoryDrawer('recognition')">
+                        从识别历史导入数据
+                    </button>
+                    <table class="data-table">
+                        <tr>
+                            <th>测量次数</th>
+                            <th>位置I 表盘读数 (°)</th>
+                            <th>位置II 表盘读数 (°)</th>
+                            <th>顶角α (°)</th>
+                        </tr>
+                        <tr>
+                            <td>1</td>
+                            <td><input type="text" id="data1_1" placeholder="输入读数"></td>
+                            <td><input type="text" id="data1_2" placeholder="输入读数"></td>
+                            <td><span id="result1" style="color: #2563eb; font-weight: 500;">-</span></td>
+                        </tr>
+                        <tr>
+                            <td>2</td>
+                            <td><input type="text" id="data2_1" placeholder="输入读数"></td>
+                            <td><input type="text" id="data2_2" placeholder="输入读数"></td>
+                            <td><span id="result2" style="color: #2563eb; font-weight: 500;">-</span></td>
+                        </tr>
+                        <tr>
+                            <td>3</td>
+                            <td><input type="text" id="data3_1" placeholder="输入读数"></td>
+                            <td><input type="text" id="data3_2" placeholder="输入读数"></td>
+                            <td><span id="result3" style="color: #2563eb; font-weight: 500;">-</span></td>
+                        </tr>
+                        <tr>
+                            <td colspan="3" style="text-align: right; font-weight: 600;">顶角平均值</td>
+                            <td><span id="averageResult" style="color: #16a34a; font-weight: 600; font-size: 16px;">-</span></td>
+                        </tr>
+                    </table>
+                </div>
+
+                <div class="question">
+                    <div class="question-header">
+                        <div class="question-title">5.2 数据处理</div>
+                        <div class="question-points">6 分</div>
+                    </div>
+                    <div class="question-description">根据上表数据，写出顶角平均值的计算过程。</div>
+                    <div class="formula-box">
+                        <div class="formula-title">参考公式：</div>
+                        <p style="text-align: center;">\[\bar{\alpha} = \frac{\alpha_1 + \alpha_2 + \alpha_3}{3}\]</p>
+                    </div>
+                    <textarea class="answer-input short" id="q5_2" placeholder="请输入计算过程..."></textarea>
+                    <button class="btn-open-drawer" onclick="openHistoryDrawer('chat', 'q5_2')">
+                        获取提示
+                    </button>
+                </div>
+            </div>
+
+            <div class="section">
+                <div class="section-header">
+                    <div class="section-badge">6</div>
+                    <div class="section-title">误差分析</div>
+                    <div class="section-score">共 10 分</div>
+                </div>
+
+                <div class="question">
+                    <div class="question-header">
+                        <div class="question-title">6.1 误差来源</div>
+                        <div class="question-points">5 分</div>
+                    </div>
+                    <div class="question-description">分析本实验中可能存在的主要误差来源（至少3种）。</div>
+                    <textarea class="answer-input" id="q6_1" placeholder="请输入答案..."></textarea>
+                    <button class="btn-open-drawer" onclick="openHistoryDrawer('chat', 'q6_1')">
+                        获取提示
+                    </button>
+                </div>
+
+                <div class="question">
+                    <div class="question-header">
+                        <div class="question-title">6.2 减小误差的方法</div>
+                        <div class="question-points">5 分</div>
+                    </div>
+                    <div class="question-description">针对上述误差来源，说明可以采取哪些措施来减小误差。</div>
+                    <textarea class="answer-input" id="q6_2" placeholder="请输入答案..."></textarea>
+                    <button class="btn-open-drawer" onclick="openHistoryDrawer('chat', 'q6_2')">
+                        获取提示
+                    </button>
+                </div>
+            </div>
+
+            <div class="section">
+                <div class="section-header">
+                    <div class="section-badge">7</div>
+                    <div class="section-title">实验总结</div>
+                    <div class="section-score">共 10 分</div>
+                </div>
+
+                <div class="question">
+                    <div class="question-header">
+                        <div class="question-title">7.1 实验结论</div>
+                        <div class="question-points">6 分</div>
+                    </div>
+                    <div class="question-description">根据实验结果，总结本次实验的主要结论。</div>
+                    <textarea class="answer-input short" id="q7_1" placeholder="请输入答案..."></textarea>
+                    <button class="btn-open-drawer" onclick="openHistoryDrawer('chat', 'q7_1')">
+                        获取提示
+                    </button>
+                </div>
+
+                <div class="question">
+                    <div class="question-header">
+                        <div class="question-title">7.2 心得体会</div>
+                        <div class="question-points">4 分</div>
+                    </div>
+                    <div class="question-description">谈谈你在本次实验中的收获和体会。</div>
+                    <textarea class="answer-input short" id="q7_2" placeholder="请输入答案..."></textarea>
+                    <button class="btn-open-drawer" onclick="openHistoryDrawer('chat', 'q7_2')">
+                        获取提示
+                    </button>
+                </div>
+            </div>
+
+            <div class="report-actions">
+                <button class="btn-calculate" onclick="calculateScore()">
+                    计算评分
+                </button>
+                <button class="btn-submit" onclick="submitReport()">
+                    📤 提交报告
+                </button>
+            </div>
+
+            <div class="grade-result" id="gradeResult">
+                <div class="grade-header">
+                    <span class="grade-title">评分结果</span>
+                    <div style="display: flex; align-items: center; gap: 12px;">
+                        <span class="grade-score" id="totalScore">0</span>
+                        <span class="grade-level" id="gradeLevel">-</span>
+                    </div>
+                </div>
+                <div class="score-details">
+                    <div class="score-detail">
+                        <div class="score-detail-label">实验目的</div>
+                        <div class="score-detail-value" id="score1">0</div>
+                    </div>
+                    <div class="score-detail">
+                        <div class="score-detail-label">实验原理</div>
+                        <div class="score-detail-value" id="score2">0</div>
+                    </div>
+                    <div class="score-detail">
+                        <div class="score-detail-label">实验仪器</div>
+                        <div class="score-detail-value" id="score3">0</div>
+                    </div>
+                    <div class="score-detail">
+                        <div class="score-detail-label">实验步骤</div>
+                        <div class="score-detail-value" id="score4">0</div>
+                    </div>
+                    <div class="score-detail">
+                        <div class="score-detail-label">数据测量</div>
+                        <div class="score-detail-value" id="score5">0</div>
+                    </div>
+                    <div class="score-detail">
+                        <div class="score-detail-label">误差分析</div>
+                        <div class="score-detail-value" id="score6">0</div>
+                    </div>
+                    <div class="score-detail">
+                        <div class="score-detail-label">实验总结</div>
+                        <div class="score-detail-value" id="score7">0</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="feedback-section" id="feedbackSection">
+                <h3>评分反馈</h3>
+                <div class="feedback-list" id="feedbackList"></div>
+            </div>
+
+            <div class="success-message" id="successMessage">
+                实验报告提交成功
+            </div>
+
+            <div class="report-save-panel" id="reportSavePanel">
+                <h3>报告已保存</h3>
+                <p id="reportSaveText">实验报告已写入本地数据存储。</p>
+                <div class="report-save-path" id="reportSavePath"></div>
+                <div class="report-save-actions">
+                    <button type="button" onclick="openSavedReportDirectory()">打开报告目录</button>
+                    <a id="reportJsonDownload" href="#" download>导出 JSON</a>
+                    <a id="reportCsvDownload" href="#" download>导出 CSV</a>
+                    <a id="reportPdfDownload" href="#" download style="display: none;">导出 PDF</a>
+                    <button type="button" class="btn-new-experiment" onclick="startNewExperiment()">归档完成，开启新实验</button>
+                </div>
+                <div class="report-save-note" id="reportSaveNote"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function handleLogout() {
+            location.href = '/logout';
+        }
+
+        let currentDrawerType = '';
+        let currentQuestionId = '';
+        let selectedRecords = [];
+        let latestFeedback = [];
+        let latestSectionScores = {};
+        let latestSavedReport = null;
+        const printTextareaStyles = new Map();
+
+        function setChoiceSelected(item, selected) {
+            item.classList.toggle('selected', selected);
+            item.setAttribute('aria-checked', selected ? 'true' : 'false');
+        }
+
+        function toggleCheckboxItem(item) {
+            setChoiceSelected(item, !item.classList.contains('selected'));
+        }
+
+        function selectOptionItem(item) {
+            const questionId = item.dataset.q;
+            if (questionId) {
+                document.querySelectorAll(`.option-item[data-q="${questionId}"]`).forEach(option => {
+                    setChoiceSelected(option, false);
+                });
+            }
+            setChoiceSelected(item, true);
+        }
+
+        function initChoiceControls() {
+            document.querySelectorAll('.checkbox-item').forEach(item => {
+                item.setAttribute('role', 'checkbox');
+                item.setAttribute('tabindex', '0');
+                item.setAttribute('aria-checked', item.classList.contains('selected') ? 'true' : 'false');
+            });
+
+            document.querySelectorAll('.option-item').forEach(item => {
+                item.setAttribute('role', 'radio');
+                item.setAttribute('tabindex', '0');
+                item.setAttribute('aria-checked', item.classList.contains('selected') ? 'true' : 'false');
+            });
+
+            document.addEventListener('click', function(event) {
+                const checkbox = event.target.closest('.checkbox-item');
+                if (checkbox) {
+                    toggleCheckboxItem(checkbox);
+                    return;
+                }
+
+                const option = event.target.closest('.option-item');
+                if (option) {
+                    selectOptionItem(option);
+                }
+            });
+
+            document.addEventListener('keydown', function(event) {
+                if (event.key !== 'Enter' && event.key !== ' ') return;
+
+                const choice = event.target.closest('.checkbox-item, .option-item');
+                if (!choice) return;
+
+                event.preventDefault();
+                if (choice.classList.contains('checkbox-item')) {
+                    toggleCheckboxItem(choice);
+                } else {
+                    selectOptionItem(choice);
+                }
+            });
+        }
+
+        function parseHistoryResult(result) {
+            if (typeof result !== 'string') {
+                return result;
+            }
+
+            try {
+                return JSON.parse(result);
+            } catch (error) {
+                return null;
+            }
+        }
+
+        function getRecognitionHistorySnapshot() {
+            return typeof HISTORY_STORAGE !== 'undefined' ? HISTORY_STORAGE.getRecognitionHistory() || [] : [];
+        }
+
+        function getChatHistorySnapshot() {
+            return typeof HISTORY_STORAGE !== 'undefined' ? HISTORY_STORAGE.getChatHistory() || [] : [];
+        }
+
+        function expandInputsForPrint() {
+            document.querySelectorAll('textarea.answer-input').forEach(textarea => {
+                if (!printTextareaStyles.has(textarea)) {
+                    printTextareaStyles.set(textarea, textarea.getAttribute('style') || '');
+                }
+                textarea.style.setProperty('height', 'auto', 'important');
+                textarea.style.setProperty('height', `${Math.max(textarea.scrollHeight, textarea.offsetHeight)}px`, 'important');
+                textarea.style.setProperty('overflow', 'visible', 'important');
+            });
+        }
+
+        function restoreInputsAfterPrint() {
+            document.querySelectorAll('textarea.answer-input').forEach(textarea => {
+                const originalStyle = printTextareaStyles.get(textarea);
+                if (originalStyle) {
+                    textarea.setAttribute('style', originalStyle);
+                } else {
+                    textarea.removeAttribute('style');
+                }
+            });
+            printTextareaStyles.clear();
+        }
+
+        window.addEventListener('beforeprint', expandInputsForPrint);
+        window.addEventListener('afterprint', restoreInputsAfterPrint);
+
+        function printReport() {
+            expandInputsForPrint();
+            window.print();
+        }
+
+        function applyHistoryDrawerViewportStyles() {
+            const overlay = document.getElementById('drawerOverlay');
+            const drawer = document.getElementById('sideDrawer');
+            const visualViewport = window.visualViewport;
+            const viewportTop = visualViewport ? visualViewport.offsetTop : 0;
+            const viewportHeight = visualViewport ? visualViewport.height : window.innerHeight;
+
+            document.body.style.setProperty('animation', 'none', 'important');
+            document.body.style.setProperty('transform', 'none', 'important');
+
+            overlay.style.setProperty('position', 'fixed', 'important');
+            overlay.style.setProperty('top', `${viewportTop}px`, 'important');
+            overlay.style.setProperty('right', '0', 'important');
+            overlay.style.setProperty('bottom', 'auto', 'important');
+            overlay.style.setProperty('left', '0', 'important');
+            overlay.style.setProperty('height', `${viewportHeight}px`, 'important');
+            overlay.style.setProperty('pointer-events', 'auto', 'important');
+
+            drawer.style.setProperty('position', 'fixed', 'important');
+            drawer.style.setProperty('top', `${viewportTop}px`, 'important');
+            drawer.style.setProperty('right', '0', 'important');
+            drawer.style.setProperty('bottom', 'auto', 'important');
+            drawer.style.setProperty('left', 'auto', 'important');
+            drawer.style.setProperty('height', `${viewportHeight}px`, 'important');
+            drawer.style.setProperty('max-height', `${viewportHeight}px`, 'important');
+            drawer.style.setProperty('transform', 'translateX(0)', 'important');
+            drawer.style.setProperty('opacity', '1', 'important');
+            drawer.style.setProperty('pointer-events', 'auto', 'important');
+        }
+
+        function hideHistoryDrawerViewportStyles() {
+            const overlay = document.getElementById('drawerOverlay');
+            const drawer = document.getElementById('sideDrawer');
+
+            overlay.style.setProperty('pointer-events', 'none', 'important');
+            drawer.style.setProperty('transform', 'translateX(105%)', 'important');
+            drawer.style.setProperty('opacity', '0', 'important');
+            drawer.style.setProperty('pointer-events', 'none', 'important');
+        }
+
+        function openHistoryDrawer(type, questionId = '') {
+            currentDrawerType = type;
+            currentQuestionId = questionId;
+            selectedRecords = [];
+            
+            document.getElementById('drawerOverlay').classList.add('active');
+            document.getElementById('sideDrawer').classList.add('open');
+            applyHistoryDrawerViewportStyles();
+            window.addEventListener('resize', applyHistoryDrawerViewportStyles);
+            if (window.visualViewport) {
+                window.visualViewport.addEventListener('resize', applyHistoryDrawerViewportStyles);
+                window.visualViewport.addEventListener('scroll', applyHistoryDrawerViewportStyles);
+            }
+            
+            if (type === 'recognition') {
+                document.getElementById('tabRecognition').classList.add('active');
+                document.getElementById('tabChat').classList.remove('active');
+                document.getElementById('recognitionHistoryList').style.display = 'flex';
+                document.getElementById('chatHistoryList').style.display = 'none';
+                document.getElementById('btnImportData').style.display = 'block';
+                loadRecognitionHistory();
+                document.getElementById('recognitionHistoryList').scrollTop = 0;
+            } else {
+                document.getElementById('tabChat').classList.add('active');
+                document.getElementById('tabRecognition').classList.remove('active');
+                document.getElementById('chatHistoryList').style.display = 'flex';
+                document.getElementById('recognitionHistoryList').style.display = 'none';
+                document.getElementById('btnImportData').style.display = 'none';
+                loadChatHistory();
+                document.getElementById('chatHistoryList').scrollTop = 0;
+            }
+        }
+
+        function closeDrawer() {
+            document.getElementById('drawerOverlay').classList.remove('active');
+            document.getElementById('sideDrawer').classList.remove('open');
+            hideHistoryDrawerViewportStyles();
+            window.removeEventListener('resize', applyHistoryDrawerViewportStyles);
+            if (window.visualViewport) {
+                window.visualViewport.removeEventListener('resize', applyHistoryDrawerViewportStyles);
+                window.visualViewport.removeEventListener('scroll', applyHistoryDrawerViewportStyles);
+            }
+            selectedRecords = [];
+        }
+
+        function switchDrawerTab(tab) {
+            if (tab === 'recognition') {
+                openHistoryDrawer('recognition');
+            } else {
+                openHistoryDrawer('chat');
+            }
+        }
+
+        function loadRecognitionHistory() {
+            const list = document.getElementById('recognitionHistoryList');
+            const recognitionHistory = getRecognitionHistorySnapshot();
+            
+            if (recognitionHistory && recognitionHistory.length > 0) {
+                list.innerHTML = recognitionHistory.map((item, index) => {
+                    const result = parseHistoryResult(item.result);
+                    const finalReading = result?.results?.find(r => r.label === '最终读数')?.value || '未识别';
+                    const imageHtml = item.imageData ? `
+                        <div class="history-item-image">
+                            <img src="${item.imageData}" alt="识别照片">
+                        </div>
+                    ` : '';
+                    return `
+                        <div class="history-select-item" onclick="toggleSelectRecord(${index})">
+                            <div class="history-item-header">
+                                <span class="history-item-camera">摄像头 ${item.cameraId}</span>
+                                <span class="history-item-time">${item.timestamp}</span>
+                            </div>
+                            <div class="history-item-content">
+                                ${imageHtml}
+                                <div class="history-item-result">
+                                    <div class="history-item-title">表盘读数</div>
+                                    <div class="history-item-text">最终读数: ${finalReading}</div>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            } else {
+                list.innerHTML = '<div style="text-align: center; color: #94a3b8; padding: 20px;">暂无识别记录</div>';
+            }
+        }
+
+        function loadChatHistory() {
+            const list = document.getElementById('chatHistoryList');
+            const chatHistory = getChatHistorySnapshot();
+            
+            if (chatHistory && chatHistory.length > 0) {
+                list.innerHTML = chatHistory.map((item, index) => {
+                    return `
+                        <div class="history-select-item" onclick="insertChatAnswer('${index}')">
+                            <div class="history-item-header">
+                                <span class="history-item-time">${item.time}</span>
+                            </div>
+                            <div class="history-item-content">
+                                <div class="history-item-result" style="flex: 1;">
+                                    <div class="history-item-title">${item.question.substring(0, 30)}${item.question.length > 30 ? '...' : ''}</div>
+                                    <div class="history-item-text">${item.answer.substring(0, 50)}${item.answer.length > 50 ? '...' : ''}</div>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            } else {
+                list.innerHTML = '<div style="text-align: center; color: #94a3b8; padding: 20px;">暂无问答记录</div>';
+            }
+        }
+
+        function toggleSelectRecord(index) {
+            const item = document.querySelectorAll('#recognitionHistoryList .history-select-item')[index];
+            if (!item) return;
+            if (item.classList.contains('selected')) {
+                item.classList.remove('selected');
+                selectedRecords = selectedRecords.filter(i => i !== index);
+            } else {
+                if (selectedRecords.length >= 6) {
+                    alert('最多选择6条记录');
+                    return;
+                }
+                item.classList.add('selected');
+                selectedRecords.push(index);
+            }
+        }
+
+        function importSelectedData() {
+            if (selectedRecords.length === 0) return;
+            
+            const dataInputs = ['data1_1', 'data1_2', 'data2_1', 'data2_2', 'data3_1', 'data3_2'];
+            const recognitionHistory = getRecognitionHistorySnapshot();
+            
+            selectedRecords.forEach((recordIndex, i) => {
+                const record = recognitionHistory[recordIndex];
+                const result = parseHistoryResult(record?.result);
+                const finalReading = result?.results?.find(r => r.label === '最终读数')?.value || '';
+                
+                if (finalReading && i < 6) {
+                    const inputId = dataInputs[i];
+                    document.getElementById(inputId).value = finalReading;
+                }
+            });
+            
+            calculateDataResults();
+            closeDrawer();
+        }
+
+        function insertChatAnswer(index) {
+            const chatHistory = getChatHistorySnapshot();
+            const item = chatHistory[index];
+            
+            if (item && currentQuestionId) {
+                const input = document.getElementById(currentQuestionId);
+                if (input) {
+                    input.value = item.answer;
+                }
+            }
+            
+            closeDrawer();
+        }
+
+        function calculateDataResults() {
+            const results = [];
+            
+            for (let i = 1; i <= 3; i++) {
+                const theta1 = parseFloat(document.getElementById(`data${i}_1`).value) || 0;
+                const theta2 = parseFloat(document.getElementById(`data${i}_2`).value) || 0;
+                
+                if (theta1 !== 0 && theta2 !== 0) {
+                    const alpha = 180 - Math.abs(theta2 - theta1) / 2;
+                    document.getElementById(`result${i}`).textContent = alpha.toFixed(2) + '°';
+                    results.push(alpha);
+                } else {
+                    document.getElementById(`result${i}`).textContent = '-';
+                }
+            }
+            
+            if (results.length > 0) {
+                const avg = results.reduce((a, b) => a + b, 0) / results.length;
+                document.getElementById('averageResult').textContent = avg.toFixed(2) + '°';
+            } else {
+                document.getElementById('averageResult').textContent = '-';
+            }
+        }
+
+        document.querySelectorAll('input[id^="data"]').forEach(input => {
+            input.addEventListener('input', calculateDataResults);
+        });
+
+        const answers = {
+            q1_1: { keywords: ['分光计', '棱镜顶角', '测量', '调节', '平行光'], points: 8 },
+            q1_2: { correct: ['A', 'B', 'C', 'D'], points: 7 },
+            q2_1: { keywords: ['自准直', '反射', '望远镜', '公式', '棱镜'], points: 10 },
+            q2_2: { keywords: ['各半调节', '倾斜', '垂直', '光轴', '十字像'], points: 10 },
+            q3_1: { keywords: ['分光计', '望远镜', '平行光管', '棱镜', '游标'], points: 5 },
+            q3_2: { keywords: ['狭缝', '平行光', '聚焦', '望远镜', '共轴'], points: 5 },
+            q4_1: { keywords: ['望远镜', '自准直', '平面镜', '十字像', '各半'], points: 5 },
+            q4_2: { keywords: ['棱镜', '位置', '读数', '望远镜', '反射'], points: 5 },
+            q4_3: { keywords: ['游标', '主尺', '读数', '对齐', '精度'], points: 5 },
+            q5_2: { keywords: ['平均', '求和', '计算', '顶角', '结果'], points: 6 },
+            q6_1: { keywords: ['误差', '读数', '调节', '偏心', '视差'], points: 5 },
+            q6_2: { keywords: ['减小', '多次测量', '调节', '对齐', '视差'], points: 5 },
+            q7_1: { keywords: ['结论', '顶角', '测量', '结果', '验证'], points: 6 },
+            q7_2: { keywords: ['收获', '调节', '测量', '操作', '体会'], points: 4 }
+        };
+
+        function calculateScore() {
+            let totalScore = 0;
+            const feedback = [];
+            const sectionScores = { s1: 0, s2: 0, s3: 0, s4: 0, s5: 0, s6: 0, s7: 0 };
+
+            function scoreQuestion(id, answer, keywords, maxPoints, title) {
+                let score = 0;
+                if (answer && answer.length >= 20) {
+                    let matchCount = 0;
+                    keywords.forEach(kw => {
+                        if (answer.toLowerCase().includes(kw.toLowerCase())) matchCount++;
+                    });
+                    score = Math.min(maxPoints, Math.ceil((matchCount / keywords.length) * maxPoints));
+                }
+                feedback.push({ 
+                    question: title, 
+                    score: score, 
+                    max: maxPoints, 
+                    comment: score >= maxPoints * 0.7 ? '回答较好' : '请补充答案' 
+                });
+                return score;
+            }
+
+            sectionScores.s1 += scoreQuestion('q1_1', document.getElementById('q1_1')?.value, 
+                answers.q1_1.keywords, answers.q1_1.points, '1.1 实验目的');
+
+            let score1_2 = 0;
+            const selected1_2 = [];
+            document.querySelectorAll('.checkbox-item[data-q="q1_2"].selected').forEach(el => {
+                selected1_2.push(el.dataset.value);
+                if (['A', 'B', 'C', 'D'].includes(el.dataset.value)) {
+                    score1_2 += parseInt(el.dataset.points);
+                }
+            });
+            feedback.push({ 
+                question: '1.2 实验要求', 
+                score: score1_2, 
+                max: 7, 
+                comment: score1_2 >= 5 ? '回答正确' : '请选择正确选项' 
+            });
+            sectionScores.s1 += score1_2;
+
+            sectionScores.s2 += scoreQuestion('q2_1', document.getElementById('q2_1')?.value, 
+                answers.q2_1.keywords, answers.q2_1.points, '2.1 分光计测顶角原理');
+
+            sectionScores.s2 += scoreQuestion('q2_2', document.getElementById('q2_2')?.value, 
+                answers.q2_2.keywords, answers.q2_2.points, '2.2 各半调节法原理');
+
+            sectionScores.s3 += scoreQuestion('q3_1', document.getElementById('q3_1')?.value, 
+                answers.q3_1.keywords, answers.q3_1.points, '3.1 主要仪器');
+
+            sectionScores.s3 += scoreQuestion('q3_2', document.getElementById('q3_2')?.value, 
+                answers.q3_2.keywords, answers.q3_2.points, '3.2 仪器调试');
+
+            sectionScores.s4 += scoreQuestion('q4_1', document.getElementById('q4_1')?.value, 
+                answers.q4_1.keywords, answers.q4_1.points, '4.1 望远镜调节');
+
+            sectionScores.s4 += scoreQuestion('q4_2', document.getElementById('q4_2')?.value, 
+                answers.q4_2.keywords, answers.q4_2.points, '4.2 顶角测量');
+
+            sectionScores.s4 += scoreQuestion('q4_3', document.getElementById('q4_3')?.value, 
+                answers.q4_3.keywords, answers.q4_3.points, '4.3 数据读取');
+
+            let dataCount = 0;
+            for (let i = 1; i <= 3; i++) {
+                for (let j = 1; j <= 2; j++) {
+                    const val = document.getElementById(`data${i}_${j}`)?.value?.trim();
+                    if (val && !isNaN(parseFloat(val))) dataCount++;
+                }
+            }
+            const score5_1 = Math.min(14, Math.ceil((dataCount / 6) * 14));
+            feedback.push({ 
+                question: '5.1 棱镜顶角测量数据', 
+                score: score5_1, 
+                max: 14, 
+                comment: score5_1 >= 10 ? '数据记录完整' : '请填写完整数据' 
+            });
+            sectionScores.s5 += score5_1;
+
+            sectionScores.s5 += scoreQuestion('q5_2', document.getElementById('q5_2')?.value, 
+                answers.q5_2.keywords, answers.q5_2.points, '5.2 数据处理');
+
+            sectionScores.s6 += scoreQuestion('q6_1', document.getElementById('q6_1')?.value, 
+                answers.q6_1.keywords, answers.q6_1.points, '6.1 误差来源');
+
+            sectionScores.s6 += scoreQuestion('q6_2', document.getElementById('q6_2')?.value, 
+                answers.q6_2.keywords, answers.q6_2.points, '6.2 减小误差的方法');
+
+            sectionScores.s7 += scoreQuestion('q7_1', document.getElementById('q7_1')?.value, 
+                answers.q7_1.keywords, answers.q7_1.points, '7.1 实验结论');
+
+            sectionScores.s7 += scoreQuestion('q7_2', document.getElementById('q7_2')?.value, 
+                answers.q7_2.keywords, answers.q7_2.points, '7.2 心得体会');
+
+            totalScore = sectionScores.s1 + sectionScores.s2 + sectionScores.s3 + 
+                        sectionScores.s4 + sectionScores.s5 + sectionScores.s6 + sectionScores.s7;
+
+            document.getElementById('score1').textContent = sectionScores.s1;
+            document.getElementById('score2').textContent = sectionScores.s2;
+            document.getElementById('score3').textContent = sectionScores.s3;
+            document.getElementById('score4').textContent = sectionScores.s4;
+            document.getElementById('score5').textContent = sectionScores.s5;
+            document.getElementById('score6').textContent = sectionScores.s6;
+            document.getElementById('score7').textContent = sectionScores.s7;
+            document.getElementById('totalScore').textContent = totalScore;
+
+            let grade = 'F';
+            if (totalScore >= 90) grade = 'A';
+            else if (totalScore >= 80) grade = 'B';
+            else if (totalScore >= 70) grade = 'C';
+            else if (totalScore >= 60) grade = 'D';
+            
+            document.getElementById('gradeLevel').textContent = grade;
+            const levelColors = { 'A': '#10b981', 'B': '#2563eb', 'C': '#f59e0b', 'D': '#f97316', 'F': '#ef4444' };
+            document.getElementById('gradeLevel').style.background = levelColors[grade];
+
+            document.getElementById('gradeResult').classList.add('show');
+
+            const feedbackList = document.getElementById('feedbackList');
+            feedbackList.innerHTML = feedback.map(item => `
+                <div class="feedback-item">
+                    <div class="feedback-content">
+                        <div class="feedback-question">${item.question}</div>
+                        <div class="feedback-comment">${item.comment}</div>
+                    </div>
+                    <div class="feedback-score">${item.score}/${item.max}</div>
+                </div>
+            `).join('');
+            document.getElementById('feedbackSection').classList.add('show');
+            latestFeedback = feedback;
+            latestSectionScores = sectionScores;
+        }
+
+        function getHistorySnapshot() {
+            if (typeof HISTORY_STORAGE === 'undefined') {
+                return {
+                    recognition_records: [],
+                    chat_history: [],
+                    captured_photos: []
+                };
+            }
+
+            return {
+                recognition_records: HISTORY_STORAGE.getRecognitionHistory() || [],
+                chat_history: HISTORY_STORAGE.getChatHistory() || [],
+                captured_photos: HISTORY_STORAGE.getCapturedPhotos() || []
+            };
+        }
+
+        function reportDownloadUrl(result, filename) {
+            const reportDir = result.report_dir ? result.report_dir.split(/[\\/]/).pop() : '';
+            if (!reportDir) return '#';
+            return `/download_report/${encodeURIComponent(reportDir)}/${encodeURIComponent(filename)}`;
+        }
+
+        function showSavedReport(result) {
+            latestSavedReport = result;
+            const panel = document.getElementById('reportSavePanel');
+            const path = document.getElementById('reportSavePath');
+            const note = document.getElementById('reportSaveNote');
+            const jsonLink = document.getElementById('reportJsonDownload');
+            const csvLink = document.getElementById('reportCsvDownload');
+            const pdfLink = document.getElementById('reportPdfDownload');
+
+            path.textContent = result.report_dir || '数据存储/实验报告';
+            jsonLink.href = reportDownloadUrl(result, 'report.json');
+            csvLink.href = reportDownloadUrl(result, 'report.csv');
+
+            if (result.files && result.files.pdf) {
+                pdfLink.href = reportDownloadUrl(result, 'report.pdf');
+                pdfLink.style.display = 'inline-flex';
+            } else {
+                pdfLink.style.display = 'none';
+            }
+
+            note.textContent = result.pdf_message || 'JSON、CSV 与历史引用已保存；可继续保留当前历史，也可归档后开启新实验。';
+            panel.classList.add('show');
+            panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+
+        async function openSavedReportDirectory() {
+            const targetPath = latestSavedReport?.report_dir;
+            try {
+                const response = await fetch('/open_report_dir', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ path: targetPath })
+                });
+                const result = await response.json();
+                if (!result.success) {
+                    alert(`${result.message}\n目录：${result.path || targetPath || '数据存储/实验报告'}`);
+                }
+            } catch (error) {
+                alert(`无法打开目录：${error.message}`);
+            }
+        }
+
+        function clearReportForm() {
+            document.querySelectorAll('.answer-input').forEach(input => {
+                input.value = '';
+            });
+            document.querySelectorAll('.checkbox-item.selected, .option-item.selected').forEach(item => {
+                setChoiceSelected(item, false);
+            });
+            document.querySelectorAll('.score-detail-value').forEach(item => {
+                item.textContent = '0';
+            });
+            document.getElementById('totalScore').textContent = '0';
+            document.getElementById('gradeLevel').textContent = '-';
+            document.getElementById('averageResult').textContent = '-';
+            for (let i = 1; i <= 3; i++) {
+                document.getElementById(`result${i}`).textContent = '-';
+            }
+            document.getElementById('gradeResult').classList.remove('show');
+            document.getElementById('feedbackSection').classList.remove('show');
+            document.getElementById('reportSavePanel').classList.remove('show');
+            latestFeedback = [];
+            latestSectionScores = {};
+            latestSavedReport = null;
+        }
+
+        function startNewExperiment() {
+            const confirmed = confirm('报告已保存。是否清空本机问答、识别和照片历史，并开启新实验？');
+            if (!confirmed) return;
+
+            if (typeof HISTORY_STORAGE !== 'undefined') {
+                HISTORY_STORAGE.clearAll();
+            }
+            selectedRecords = [];
+            clearReportForm();
+            alert('已开启新实验，历史记录已清空。');
+        }
+
+        async function submitReport() {
+            calculateScore();
+            const historySnapshot = getHistorySnapshot();
+            const data = {
+                studentName: document.getElementById('studentName').value,
+                studentId: document.getElementById('studentId').value,
+                studentClass: document.getElementById('studentClass').value,
+                experimentDate: document.getElementById('experimentDate').value,
+                total_score: parseInt(document.getElementById('totalScore').textContent) || 0,
+                grade: document.getElementById('gradeLevel').textContent,
+                score_details: {
+                    sections: latestSectionScores,
+                    feedback: latestFeedback
+                },
+                ...historySnapshot,
+                answers: {
+                    q1_1: document.getElementById('q1_1').value,
+                    q1_2: Array.from(document.querySelectorAll('.checkbox-item[data-q="q1_2"].selected')).map(el => el.dataset.value),
+                    q2_1: document.getElementById('q2_1').value,
+                    q2_2: document.getElementById('q2_2').value,
+                    q3_1: document.getElementById('q3_1').value,
+                    q3_2: document.getElementById('q3_2').value,
+                    q4_1: document.getElementById('q4_1').value,
+                    q4_2: document.getElementById('q4_2').value,
+                    q4_3: document.getElementById('q4_3').value,
+                    data1: { theta1_1: document.getElementById('data1_1').value, theta1_2: document.getElementById('data1_2').value },
+                    data2: { theta2_1: document.getElementById('data2_1').value, theta2_2: document.getElementById('data2_2').value },
+                    data3: { theta3_1: document.getElementById('data3_1').value, theta3_2: document.getElementById('data3_2').value },
+                    q5_2: document.getElementById('q5_2').value,
+                    q6_1: document.getElementById('q6_1').value,
+                    q6_2: document.getElementById('q6_2').value,
+                    q7_1: document.getElementById('q7_1').value,
+                    q7_2: document.getElementById('q7_2').value
+                }
+            };
+
+            try {
+                const response = await fetch('/submit_report', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
+                });
+                const result = await response.json();
+                
+                if (result.success) {
+                    document.getElementById('successMessage').classList.add('show');
+                    setTimeout(() => {
+                        document.getElementById('successMessage').classList.remove('show');
+                    }, 3000);
+                    showSavedReport(result);
+                } else {
+                    alert(result.message);
+                }
+            } catch (error) {
+                alert('提交失败: ' + error.message);
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', function() {
+            initChoiceControls();
+            renderMathInElement(document.body, {
+                delimiters: [
+                    {left: '\\[', right: '\\]', display: true},
+                    {left: '\\(', right: '\\)', display: false}
+                ]
+            });
+        });
+    </script>
+</body>
+</html>

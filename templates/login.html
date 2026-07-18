@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>分光计智能教学平台 - 登录</title>
+    <link rel="stylesheet" href="/static/instrument-ui.css?v=qa-db-20260614-2">
+</head>
+<body class="ui-login ui-login-3d">
+    <main class="login-3d-shell">
+        <section class="login-3d-panel" aria-label="登录">
+            <div class="login-container">
+                <div class="login-kicker">Spectrometer Teaching Platform</div>
+                <div class="logo">
+                    <h1>{{ '首次启动设置管理员' if is_setup else '分光计智能教学平台' }}</h1>
+                    <p>{{ '请创建本机管理员账号，密码将以哈希形式保存' if is_setup else '图像识别、仪器操控、实验问答与报告评分' }}</p>
+                </div>
+
+                {% if error %}
+                <div class="error-message">
+                    {{ error }}
+                </div>
+                {% endif %}
+
+                <form method="POST" class="login-form">
+                    <div class="form-group">
+                        <label for="username">用户名</label>
+                        <input type="text" id="username" name="username" placeholder="{{ '设置管理员用户名' if is_setup else '请输入用户名' }}" autocomplete="username" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="password">密码</label>
+                        <input type="password" id="password" name="password" placeholder="{{ '至少 8 位密码' if is_setup else '请输入密码' }}" autocomplete="{{ 'new-password' if is_setup else 'current-password' }}" required>
+                    </div>
+
+                    {% if is_setup %}
+                    <div class="form-group">
+                        <label for="confirm_password">确认密码</label>
+                        <input type="password" id="confirm_password" name="confirm_password" placeholder="请再次输入密码" autocomplete="new-password" required>
+                    </div>
+                    {% endif %}
+
+                    <button type="submit" class="btn-login">{{ '创建管理员并进入' if is_setup else '进入实验平台' }}</button>
+                </form>
+
+                <div class="demo-info">
+                    <p><strong>{{ '安全提示：' if is_setup else '实验历史保护：' }}</strong></p>
+                    <p>{{ '密码文件保存于 数据存储/系统配置/admin_password.json。' if is_setup else '登录、刷新、退出不会清空问答、识别和照片历史。' }}</p>
+                </div>
+            </div>
+        </section>
+
+        <section class="login-3d-stage" aria-label="分光计三维展示">
+            <canvas id="spectrometerWebgl" class="spectrometer-webgl"></canvas>
+            <div class="stage-vignette" aria-hidden="true"></div>
+        </section>
+    </main>
+
+    <script src="/static/three.js?v=ui-body-network-2-20260609"></script>
+    <script>
+        window.addEventListener('DOMContentLoaded', () => {
+            const canvas = document.getElementById('spectrometerWebgl');
+            if (window.SpectrometerShowcase && canvas) {
+                window.SpectrometerShowcase.mount(canvas);
+            }
+            document.body.classList.add('ready');
+        });
+    </script>
+</body>
+</html>
