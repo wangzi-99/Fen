@@ -13,7 +13,6 @@ __pycache__/
 *.pyc
 *.pyd
 *.pt
-图像识别/image_recognition.py
 !图像识别/best.pt
 !图像识别/best_dial_digits.pt
 !图像识别/yolov8n.pt
