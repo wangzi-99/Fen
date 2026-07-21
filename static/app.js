@@ -100,13 +100,48 @@ function initHistoryFromStorage() {
         
         chatHistory = Array.isArray(storedChat) ? storedChat : [];
         recognitionHistory = Array.isArray(storedRecognition) ? storedRecognition : [];
-        if (storedPhotos && storedPhotos.length > 0) {
-            capturedPhotos = storedPhotos;
-        }
+        capturedPhotos = Array.isArray(storedPhotos) ? storedPhotos : [];
         
         updatePhotoDrawer();
         updatePhotoCountBadge();
     }
+}
+
+function createHistoryImageFromCanvas(sourceCanvas, maxWidth = 720, maxHeight = 540, quality = 0.72) {
+    if (!sourceCanvas || !sourceCanvas.width || !sourceCanvas.height) {
+        return '';
+    }
+
+    const scale = Math.min(1, maxWidth / sourceCanvas.width, maxHeight / sourceCanvas.height);
+    const width = Math.max(1, Math.round(sourceCanvas.width * scale));
+    const height = Math.max(1, Math.round(sourceCanvas.height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(sourceCanvas, 0, 0, width, height);
+    return canvas.toDataURL('image/jpeg', quality);
+}
+
+function createHistoryImageFromDataUrl(imageData, callback) {
+    if (!imageData || typeof callback !== 'function') {
+        if (typeof callback === 'function') callback('');
+        return;
+    }
+
+    const image = new Image();
+    image.onload = function() {
+        const canvas = document.createElement('canvas');
+        canvas.width = image.naturalWidth || image.width;
+        canvas.height = image.naturalHeight || image.height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(image, 0, 0);
+        callback(createHistoryImageFromCanvas(canvas));
+    };
+    image.onerror = function() {
+        callback('');
+    };
+    image.src = imageData;
 }
 
 function getSpeechRecognitionConstructor() {
@@ -628,8 +663,9 @@ async function captureImage(cameraId) {
     ctx.drawImage(video, 0, 0);
     
     const imageData = canvas.toDataURL('image/png');
+    const historyImageData = createHistoryImageFromCanvas(canvas);
     
-    addCapturedPhoto(imageData, cameraId);
+    addCapturedPhoto(imageData, cameraId, historyImageData);
     
     try {
         const response = await fetch('/save_camera_image', {
@@ -673,8 +709,9 @@ async function captureAndRecognize(cameraId) {
     ctx.drawImage(video, 0, 0);
     
     const imageData = canvas.toDataURL('image/png');
+    const historyImageData = createHistoryImageFromCanvas(canvas);
     
-    addCapturedPhoto(imageData, cameraId);
+    addCapturedPhoto(imageData, cameraId, historyImageData);
     
     try {
         const response = await fetchWithTimeout('/recognize_image', {
@@ -692,7 +729,7 @@ async function captureAndRecognize(cameraId) {
         const result = await response.json();
         
         if (result.success) {
-            displayRecognitionResults(result, cameraId, imageData);
+                    displayRecognitionResults(result, cameraId, imageData, false, historyImageData);
         } else {
             const errorTitle = getErrorTitle(result.message);
             const errorSuggestion = getErrorSuggestion(result.message);
@@ -742,7 +779,7 @@ function getErrorSuggestion(message) {
     return '请调整摄像头角度或光线条件后重试';
 }
 
-function addCapturedPhoto(imageData, cameraId) {
+function addCapturedPhoto(imageData, cameraId, storageImageData = '') {
     const photo = {
         id: Date.now(),
         data: imageData,
@@ -755,7 +792,10 @@ function addCapturedPhoto(imageData, cameraId) {
         capturedPhotos.push(photo);
         
         if (typeof HISTORY_STORAGE !== 'undefined') {
-            HISTORY_STORAGE.addCapturedPhoto(photo);
+            HISTORY_STORAGE.addCapturedPhoto({
+                ...photo,
+                data: storageImageData || imageData
+            });
         }
     }
     
@@ -800,6 +840,9 @@ function updatePhotoCountBadge() {
 
 function removePhoto(photoId) {
     capturedPhotos = capturedPhotos.filter(p => p.id !== photoId);
+    if (typeof HISTORY_STORAGE !== 'undefined') {
+        HISTORY_STORAGE.removeCapturedPhoto(photoId);
+    }
     updatePhotoDrawer();
     updatePhotoCountBadge();
 }
@@ -937,6 +980,7 @@ function processDroppedFiles(files) {
         
         reader.onload = function(event) {
             const imageData = event.target.result;
+            createHistoryImageFromDataUrl(imageData, function(historyImageData) {
             
             const exists = capturedPhotos.some(p => p.data === imageData);
             if (!exists) {
@@ -949,7 +993,10 @@ function processDroppedFiles(files) {
                 capturedPhotos.push(photo);
                 
                 if (typeof HISTORY_STORAGE !== 'undefined') {
-                    HISTORY_STORAGE.addCapturedPhoto(photo);
+                    HISTORY_STORAGE.addCapturedPhoto({
+                        ...photo,
+                        data: historyImageData || imageData
+                    });
                 }
             }
             
@@ -978,7 +1025,7 @@ function processDroppedFiles(files) {
             .then(response => response.json())
             .then(result => {
                 if (result.success) {
-                    displayRecognitionResults(result, '导入', imageData);
+                    displayRecognitionResults(result, '导入', imageData, false, historyImageData);
                     dropZone.innerHTML = `
                         <img src="${imageData}" class="dropped-image-preview" alt="拖放的图片">
                         <div class="drop-text">识别完成，拖放新图片继续识别</div>
@@ -1001,6 +1048,7 @@ function processDroppedFiles(files) {
                 }
                 resetDropZone();
             });
+            });
         };
         
         reader.readAsDataURL(file);
@@ -1011,9 +1059,9 @@ function showRecognitionError(title, message, suggestion) {
     alert(`❌ ${title}\n\n${message}\n\n💡 ${suggestion}`);
 }
 
-function displayRecognitionResults(result, cameraId, imageData, fromHistory = false) {
+function displayRecognitionResults(result, cameraId, imageData, fromHistory = false, storageImageData = '') {
     if (!fromHistory) {
-        saveRecognitionToHistory(result, cameraId, imageData);
+        saveRecognitionToHistory(result, cameraId, storageImageData || imageData);
     }
     
     openComparisonModal(result, cameraId, imageData);
@@ -2278,6 +2326,7 @@ document.addEventListener('DOMContentLoaded', function() {
             
             reader.onload = function(event) {
                 const imageData = event.target.result;
+                createHistoryImageFromDataUrl(imageData, function(historyImageData) {
                 
                 const exists = capturedPhotos.some(p => p.data === imageData);
                 if (!exists) {
@@ -2290,7 +2339,10 @@ document.addEventListener('DOMContentLoaded', function() {
                     capturedPhotos.push(photo);
                     
                     if (typeof HISTORY_STORAGE !== 'undefined') {
-                        HISTORY_STORAGE.addCapturedPhoto(photo);
+                        HISTORY_STORAGE.addCapturedPhoto({
+                            ...photo,
+                            data: historyImageData || imageData
+                        });
                     }
                 }
                 
@@ -2311,7 +2363,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 .then(response => response.json())
                 .then(result => {
                     if (result.success) {
-                        displayRecognitionResults(result, '导入', imageData);
+                        displayRecognitionResults(result, '导入', imageData, false, historyImageData);
                     } else {
                         const errorTitle = getErrorTitle(result.message);
                         const errorSuggestion = getErrorSuggestion(result.message);
@@ -2320,6 +2372,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 })
                 .catch(error => {
                     showRecognitionError('网络错误', '无法连接到服务器，请检查网络连接', '请稍后重试，或联系技术支持');
+                });
                 });
             };
             

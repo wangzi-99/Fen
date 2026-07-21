@@ -4,6 +4,9 @@
     const CAPTURED_PHOTOS_KEY = 'spectrometer_captured_photos';
     const MAX_HISTORY_SIZE = 30;
     const MAX_STORED_IMAGE_CHARS = 180000;
+    const MAX_HISTORY_IMAGE_WIDTH = 720;
+    const MAX_HISTORY_IMAGE_HEIGHT = 540;
+    const HISTORY_IMAGE_QUALITY = 0.72;
 
     let chatHistory = [];
     let recognitionHistory = [];
@@ -29,12 +32,59 @@
         capturedPhotos = ensureArray(loadFromStorage(CAPTURED_PHOTOS_KEY, []));
     }
 
+    function isImageDataUrl(imageData) {
+        return typeof imageData === 'string' && imageData.startsWith('data:image/');
+    }
+
+    function resizeImageDataUrl(imageData, maxWidth, maxHeight, quality) {
+        if (!isImageDataUrl(imageData) || typeof document === 'undefined') {
+            return imageData;
+        }
+
+        try {
+            const image = new Image();
+            image.src = imageData;
+
+            if (!image.complete || !image.naturalWidth || !image.naturalHeight) {
+                return imageData;
+            }
+
+            const scale = Math.min(1, maxWidth / image.naturalWidth, maxHeight / image.naturalHeight);
+            const width = Math.max(1, Math.round(image.naturalWidth * scale));
+            const height = Math.max(1, Math.round(image.naturalHeight * scale));
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(image, 0, 0, width, height);
+            return canvas.toDataURL('image/jpeg', quality);
+        } catch (e) {
+            console.warn('压缩历史图片失败:', e);
+            return imageData;
+        }
+    }
+
     function compactImageData(imageData) {
         if (typeof imageData !== 'string') {
             return '';
         }
 
-        return imageData.length <= MAX_STORED_IMAGE_CHARS ? imageData : '';
+        if (imageData.length <= MAX_STORED_IMAGE_CHARS) {
+            return imageData;
+        }
+
+        const resized = resizeImageDataUrl(
+            imageData,
+            MAX_HISTORY_IMAGE_WIDTH,
+            MAX_HISTORY_IMAGE_HEIGHT,
+            HISTORY_IMAGE_QUALITY
+        );
+        if (typeof resized === 'string' && resized.length <= MAX_STORED_IMAGE_CHARS) {
+            return resized;
+        }
+
+        const smaller = resizeImageDataUrl(imageData, 420, 320, 0.58);
+        return typeof smaller === 'string' && smaller.length <= MAX_STORED_IMAGE_CHARS ? smaller : '';
     }
 
     function normalizeRecognitionItem(item) {
@@ -63,27 +113,32 @@
             return list.map(normalizeRecognitionItem);
         }
 
+        if (key === CAPTURED_PHOTOS_KEY) {
+            return list.map(normalizeCapturedPhoto);
+        }
+
         return list;
     }
 
     function saveToStorage(key, value) {
-        const preparedValue = prepareForStorage(key, value);
+        let preparedValue = prepareForStorage(key, value);
         try {
             localStorage.setItem(key, JSON.stringify(preparedValue));
             return preparedValue;
         } catch (e) {
             console.error('保存存储数据失败:', e);
             try {
+                preparedValue = prepareForStorage(key, preparedValue).slice(0, Math.max(6, Math.floor(preparedValue.length / 2)));
                 if (key !== RECOGNITION_HISTORY_KEY) {
                     localStorage.setItem(
                         RECOGNITION_HISTORY_KEY,
-                        JSON.stringify(prepareForStorage(RECOGNITION_HISTORY_KEY, recognitionHistory))
+                        JSON.stringify(prepareForStorage(RECOGNITION_HISTORY_KEY, recognitionHistory).slice(0, 12))
                     );
                 }
                 if (key !== CAPTURED_PHOTOS_KEY) {
                     localStorage.setItem(
                         CAPTURED_PHOTOS_KEY,
-                        JSON.stringify(capturedPhotos.map(normalizeCapturedPhoto))
+                        JSON.stringify(capturedPhotos.map(normalizeCapturedPhoto).slice(0, 12))
                     );
                 }
                 localStorage.setItem(key, JSON.stringify(preparedValue));
@@ -187,12 +242,17 @@
 
         addCapturedPhoto: function(photo) {
             refreshFromStorage();
-            const exists = capturedPhotos.some(item => item.data === photo.data);
+            const normalizedPhoto = normalizeCapturedPhoto(photo);
+            const exists = capturedPhotos.some(item =>
+                item.data === normalizedPhoto.data ||
+                (String(item.cameraId) === String(normalizedPhoto.cameraId) &&
+                    item.timestamp === normalizedPhoto.timestamp)
+            );
             if (exists) {
                 return capturedPhotos;
             }
             
-            capturedPhotos.unshift(photo);
+            capturedPhotos.unshift(normalizedPhoto);
             
             if (capturedPhotos.length > 20) {
                 capturedPhotos.pop();

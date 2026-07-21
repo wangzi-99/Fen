@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="/static/instrument-ui.css?v=qa-db-20260614-2">
     <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/contrib/auto-render.min.js"></script>
-    <script src="/static/history-storage.js?v=qa-db-20260614-2"></script>
+    <script src="/static/history-storage.js?v=history-persist-20260720-1"></script>
     <style>
         @media print {
             html,
@@ -1008,7 +1008,7 @@
         }
     </style>
 </head>
-<body class="ui-grading">
+<body class="ui-grading {{ 'ui-teacher-grading' if is_teacher else 'ui-student-grading' }}">
     <div class="drawer-overlay" id="drawerOverlay" onclick="closeDrawer()"></div>
     <div class="side-drawer" id="sideDrawer">
         <div class="drawer-header">
@@ -1028,8 +1028,11 @@
 
     <div class="header">
         <div class="header-left">
-            <h1>分光计实验评分系统</h1>
-            <p>导入识别数据，完成实验报告与评分反馈</p>
+            <div class="grading-title-row">
+                <h1>{{ '教师端评分系统' if is_teacher else '分光计实验评分系统' }}</h1>
+                <span class="grading-role-badge">{{ '教师端' if is_teacher else '学生端' }}</span>
+            </div>
+            <p>{{ '批阅实验报告，核验识别数据与评分反馈' if is_teacher else '导入识别数据，完成实验报告与评分反馈' }}</p>
         </div>
         <div class="header-right">
             <a href="/index" class="btn-nav">主工作台</a>
@@ -1042,8 +1045,9 @@
     <div class="container">
         <div class="report-container">
             <div class="report-header">
-                <h1>分光计测棱镜顶角实验报告</h1>
-                <p>识别数据、实验原理、计算过程与评分反馈集中在一份报告中</p>
+                <div class="report-header-meta">{{ 'Teacher Review Workspace' if is_teacher else 'Student Experiment Report' }}</div>
+                <h1>{{ '教师端分光计实验评分单' if is_teacher else '分光计测棱镜顶角实验报告' }}</h1>
+                <p>{{ '学生信息、实验答案、识别导入和评分结果集中审核' if is_teacher else '识别数据、实验原理、计算过程与评分反馈集中在一份报告中' }}</p>
             </div>
 
             <div class="student-info">
@@ -1421,6 +1425,7 @@
                 <h3>报告已保存</h3>
                 <p id="reportSaveText">实验报告已写入本地数据存储。</p>
                 <div class="report-save-path" id="reportSavePath"></div>
+                <div class="report-save-note" id="reportTeacherSync"></div>
                 <div class="report-save-actions">
                     <button type="button" onclick="openSavedReportDirectory()">打开报告目录</button>
                     <a id="reportJsonDownload" href="#" download>导出 JSON</a>
@@ -1960,11 +1965,19 @@
             return `/download_report/${encodeURIComponent(reportDir)}/${encodeURIComponent(filename)}`;
         }
 
+        function createSubmissionId() {
+            if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+                return window.crypto.randomUUID();
+            }
+            return `report-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+        }
+
         function showSavedReport(result) {
             latestSavedReport = result;
             const panel = document.getElementById('reportSavePanel');
             const path = document.getElementById('reportSavePath');
             const note = document.getElementById('reportSaveNote');
+            const sync = document.getElementById('reportTeacherSync');
             const jsonLink = document.getElementById('reportJsonDownload');
             const csvLink = document.getElementById('reportCsvDownload');
             const pdfLink = document.getElementById('reportPdfDownload');
@@ -1981,6 +1994,18 @@
             }
 
             note.textContent = result.pdf_message || 'JSON、CSV 与历史引用已保存；可继续保留当前历史，也可归档后开启新实验。';
+            const teacherSync = result.teacher_sync || {};
+            if (teacherSync.success) {
+                sync.textContent = teacherSync.teacher_url
+                    ? `已同步到教师端：${teacherSync.teacher_url}`
+                    : (teacherSync.message || '已同步到教师端');
+                sync.style.color = '#166534';
+            } else {
+                sync.textContent = teacherSync.message
+                    ? `未同步到教师端：${teacherSync.message}`
+                    : '未同步到教师端：请确认教师端已登录并打开评分系统，且两台电脑连接同一热点。';
+                sync.style.color = '#92400e';
+            }
             panel.classList.add('show');
             panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         }
@@ -2042,6 +2067,7 @@
             calculateScore();
             const historySnapshot = getHistorySnapshot();
             const data = {
+                submission_id: createSubmissionId(),
                 studentName: document.getElementById('studentName').value,
                 studentId: document.getElementById('studentId').value,
                 studentClass: document.getElementById('studentClass').value,

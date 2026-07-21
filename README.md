@@ -11,6 +11,22 @@
 - `build.spec`、`build_exe.py`、`installer.*`：打包脚本
 - `train_*.py`、`evaluate_dial_reading.py`：训练和评测脚本
 
+## 环境与打包
+
+开发或从源码运行前，先安装固定依赖：
+
+```bash
+pip install -r requirements.txt
+```
+
+程序启动时不会自动联网安装依赖。缺少依赖时，源码运行会提示安装 `requirements.txt`；打包后的程序由 PyInstaller 自带 Python 依赖，用户电脑直接运行安装包或便携版即可。若用户电脑缺少 WebView2 等窗口组件导致内嵌窗口启动失败，程序会启动本地服务并自动打开系统浏览器作为兜底入口。
+
+重新生成分发产物：
+
+```bash
+python build_exe.py
+```
+
 保留的必要资源：
 
 - `图像识别/best.pt`

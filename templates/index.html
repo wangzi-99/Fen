@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>实验答疑助手</title>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
-<script src="/static/history-storage.js?v=qa-db-20260614-2"></script>
+<script src="/static/history-storage.js?v=history-persist-20260720-1"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/contrib/auto-render.min.js"></script>
-<script defer src="/static/app.js?v=qa-db-20260614-2"></script>
+<script defer src="/static/app.js?v=history-persist-20260720-1"></script>
     <link rel="stylesheet" href="/static/instrument-ui.css?v=qa-db-20260614-2">
     <style>
         * {
@@ -1913,7 +1913,7 @@
                         <select class="camera-select" id="cameraSelect1" onchange="selectCamera(1)">
                             <option value="">选择摄像头</option>
                         </select>
-                        <span class="camera-label">表盘右视场</span>
+                        <span class="camera-label">表盘左视场</span>
                         <button class="btn-camera-toggle" id="camera1Toggle" onclick="toggleCamera(1)">
                             开启
                         </button>
@@ -1921,7 +1921,7 @@
                     <div class="camera-preview" id="cameraPreview1">
                         <div class="placeholder">
                             <div class="icon">CAM</div>
-                            <div>开启摄像头后显示右侧表盘</div>
+                            <div>开启摄像头后显示左侧表盘</div>
                         </div>
                     </div>
                     <div class="camera-controls">
@@ -1938,7 +1938,7 @@
                         <select class="camera-select" id="cameraSelect2" onchange="selectCamera(2)">
                             <option value="">选择摄像头</option>
                         </select>
-                        <span class="camera-label">表盘左视场</span>
+                        <span class="camera-label">表盘右视场</span>
                         <button class="btn-camera-toggle" id="camera2Toggle" onclick="toggleCamera(2)">
                             开启
                         </button>
@@ -1946,7 +1946,7 @@
                     <div class="camera-preview" id="cameraPreview2">
                         <div class="placeholder">
                             <div class="icon">CAM</div>
-                            <div>开启摄像头后显示左侧表盘</div>
+                            <div>开启摄像头后显示右侧表盘</div>
                         </div>
                     </div>
                     <div class="camera-controls">

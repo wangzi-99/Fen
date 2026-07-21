@@ -4,9 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>分光计智能教学平台 - 登录</title>
-    <link rel="stylesheet" href="/static/instrument-ui.css?v=qa-db-20260614-2">
+    <link rel="stylesheet" href="/static/instrument-ui.css?v=login-preload-20260720-1">
 </head>
-<body class="ui-login ui-login-3d">
+<body class="ui-login ui-login-3d" data-preload-models="{{ '0' if is_setup else '1' }}">
     <main class="login-3d-shell">
         <section class="login-3d-panel" aria-label="登录">
             <div class="login-container">
@@ -23,6 +23,26 @@
                 {% endif %}
 
                 <form method="POST" class="login-form">
+                    {% if not is_setup %}
+                    <fieldset class="login-role-switch" aria-label="选择登录端">
+                        <legend>登录端</legend>
+                        <label class="login-role-option">
+                            <input type="radio" name="user_role" value="student" checked>
+                            <span>
+                                <strong>学生登录</strong>
+                                <small>进入实验学习端</small>
+                            </span>
+                        </label>
+                        <label class="login-role-option">
+                            <input type="radio" name="user_role" value="teacher">
+                            <span>
+                                <strong>教师登录</strong>
+                                <small>进入评分管理端</small>
+                            </span>
+                        </label>
+                    </fieldset>
+                    {% endif %}
+
                     <div class="form-group">
                         <label for="username">用户名</label>
                         <input type="text" id="username" name="username" placeholder="{{ '设置管理员用户名' if is_setup else '请输入用户名' }}" autocomplete="username" required>
@@ -40,7 +60,14 @@
                     </div>
                     {% endif %}
 
-                    <button type="submit" class="btn-login">{{ '创建管理员并进入' if is_setup else '进入实验平台' }}</button>
+                    {% if not is_setup %}
+                    <div class="model-preload-status" id="modelPreloadStatus" role="status" aria-live="polite">
+                        <span class="model-preload-dot"></span>
+                        <span id="modelPreloadText">正在准备识别与自动对焦模型...</span>
+                    </div>
+                    {% endif %}
+
+                    <button type="submit" class="btn-login" id="loginSubmitButton">{{ '创建管理员并进入' if is_setup else '进入实验平台' }}</button>
                 </form>
 
                 <div class="demo-info">
@@ -64,7 +91,72 @@
                 window.SpectrometerShowcase.mount(canvas);
             }
             document.body.classList.add('ready');
+
+            if (document.body.dataset.preloadModels === '1') {
+                startModelPreload();
+            }
         });
+
+        function setPreloadStatus(state, message) {
+            const status = document.getElementById('modelPreloadStatus');
+            const text = document.getElementById('modelPreloadText');
+            if (!status || !text) return;
+            status.dataset.state = state;
+            text.textContent = message;
+        }
+
+        async function readPreloadStatus() {
+            const response = await fetch('/preload_models/status', { cache: 'no-store' });
+            const result = await response.json();
+            return result.preload || {};
+        }
+
+        async function pollModelPreload() {
+            const submitButton = document.getElementById('loginSubmitButton');
+            try {
+                const preload = await readPreloadStatus();
+                if (preload.status === 'ready') {
+                    if (submitButton) submitButton.disabled = false;
+                    setPreloadStatus('ready', '识别与自动对焦模型已就绪');
+                    return;
+                }
+                if (preload.status === 'error') {
+                    if (submitButton) submitButton.disabled = false;
+                    setPreloadStatus('error', `模型预热失败：${preload.error || '请检查模型文件'}`);
+                    return;
+                }
+                setPreloadStatus('loading', preload.message || '正在加载识别与自动对焦模型...');
+                setTimeout(pollModelPreload, 1000);
+            } catch (error) {
+                if (submitButton) submitButton.disabled = false;
+                setPreloadStatus('error', `模型状态检查失败：${error.message}`);
+            }
+        }
+
+        async function startModelPreload() {
+            const submitButton = document.getElementById('loginSubmitButton');
+            if (submitButton) submitButton.disabled = true;
+            try {
+                const response = await fetch('/preload_models', {
+                    method: 'POST',
+                    cache: 'no-store',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: '{}'
+                });
+                const result = await response.json();
+                const preload = result.preload || {};
+                if (preload.status === 'ready') {
+                    if (submitButton) submitButton.disabled = false;
+                    setPreloadStatus('ready', '识别与自动对焦模型已就绪');
+                    return;
+                }
+                setPreloadStatus('loading', preload.message || '正在加载识别与自动对焦模型...');
+                setTimeout(pollModelPreload, 1000);
+            } catch (error) {
+                if (submitButton) submitButton.disabled = false;
+                setPreloadStatus('error', `模型预热启动失败：${error.message}`);
+            }
+        }
     </script>
 </body>
 </html>

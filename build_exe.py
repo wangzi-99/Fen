@@ -38,8 +38,7 @@ def check_pyinstaller():
         import PyInstaller  # noqa: F401
         print("[OK] PyInstaller 已安装")
     except ImportError:
-        print("[INFO] PyInstaller 未安装，正在安装...")
-        run([sys.executable, "-m", "pip", "install", "pyinstaller", "--quiet"])
+        raise RuntimeError("PyInstaller 未安装。请先运行: pip install -r requirements.txt")
 
 
 def clean_build():

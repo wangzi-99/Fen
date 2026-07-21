@@ -15,6 +15,7 @@ from PyInstaller.utils.win32.versioninfo import (
     VarStruct,
     VSVersionInfo,
 )
+from PyInstaller.utils.hooks.tcl_tk import tcltk_info
 
 SPEC_DIR = os.path.dirname(os.path.abspath(SPEC))
 SPLASH_IMAGE = os.path.join(
@@ -24,6 +25,17 @@ SPLASH_IMAGE = os.path.join(
     '实验室分光计实验仪器模型',
     '总装图.png',
 )
+CONDA_TCL_DLL = os.path.join(sys.prefix, 'Library', 'bin', 'tcl86t.dll')
+CONDA_TK_DLL = os.path.join(sys.prefix, 'Library', 'bin', 'tk86t.dll')
+
+# Conda's _tkinter.pyd can load Tcl/Tk correctly, but PyInstaller may fail to
+# infer the linked DLL paths. The native Splash target requires these paths.
+if os.path.exists(CONDA_TCL_DLL) and os.path.exists(CONDA_TK_DLL):
+    _ = tcltk_info.available
+    if tcltk_info.tcl_shared_library is None:
+        tcltk_info.tcl_shared_library = CONDA_TCL_DLL
+    if tcltk_info.tk_shared_library is None:
+        tcltk_info.tk_shared_library = CONDA_TK_DLL
 
 block_cipher = None
 

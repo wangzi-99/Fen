@@ -1,4 +1,32 @@
+import os
+import subprocess
 import sys
+
+
+DEFAULT_RUNTIME_PYTHON = r"D:\spectrometer-py310\python.exe"
+
+
+def bootstrap_default_runtime():
+    if getattr(sys, "frozen", False) or hasattr(sys, "_MEIPASS"):
+        return
+    if os.environ.get("SPECTROMETER_SKIP_RUNTIME_BOOTSTRAP") == "1":
+        return
+
+    expected = os.path.normcase(os.path.abspath(DEFAULT_RUNTIME_PYTHON))
+    current = os.path.normcase(os.path.abspath(sys.executable))
+    if current == expected:
+        return
+    if not os.path.exists(DEFAULT_RUNTIME_PYTHON):
+        print(f"警告: 默认运行环境不存在: {DEFAULT_RUNTIME_PYTHON}")
+        return
+
+    env = os.environ.copy()
+    env["SPECTROMETER_DEFAULT_RUNTIME"] = DEFAULT_RUNTIME_PYTHON
+    raise SystemExit(subprocess.call([DEFAULT_RUNTIME_PYTHON, *sys.argv], env=env))
+
+
+bootstrap_default_runtime()
+
 from flask import Flask, render_template, request, redirect, url_for, session, Response, jsonify, make_response, send_file
 import requests
 import csv
@@ -7,23 +35,16 @@ import hmac
 import html
 import json
 import re
-import os
 import base64
 import datetime
+import ipaddress
 import platform
 import secrets
-import subprocess
+import shutil
+import socket
 import threading
 import time
 from functools import wraps
-from 图像识别.image_recognition import (
-    MAX_IMAGE_BYTES as DIAL_RECOGNITION_MAX_IMAGE_BYTES,
-    recognize_image_with_timeout as recognize_image,
-)
-from 自动对焦.cross_detector import (
-    analyze_focus_quality,
-    detect_cross_from_image_with_timeout as detect_cross_from_image,
-)
 from 问答板块.knowledge_base import get_database_path, search_knowledge
 from 问答板块.qianfan_model import get_llm_status, stream_qianfan_model
 
@@ -36,6 +57,23 @@ def no_cache(f):
         response.headers['Expires'] = '-1'
         return response
     return decorated_function
+
+
+def login_required(f):
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        if 'username' not in session:
+            return jsonify({"success": False, "message": "请先登录"}), 401
+        return f(*args, **kwargs)
+    return decorated_function
+
+
+def is_loopback_remote_addr(remote_addr):
+    try:
+        return ipaddress.ip_address(remote_addr or "").is_loopback
+    except ValueError:
+        return remote_addr in ("localhost",)
+
 
 def get_resource_path(relative_path):
     try:
@@ -182,6 +220,16 @@ def clear_login_failures(client_key):
 
 APP_CONFIG = load_app_config()
 
+TEACHER_DISCOVERY_PORT = 51230
+TEACHER_DISCOVERY_MESSAGE = b"SPECTROMETER_TEACHER_DISCOVER_V1"
+INSTANCE_ID = secrets.token_hex(16)
+TEACHER_RECEIVER_STATE = {
+    "active": False,
+    "thread_started": False,
+    "last_error": "",
+}
+TEACHER_RECEIVER_LOCK = threading.Lock()
+
 SAVE_PATH = os.path.join(DOCUMENTS_PATH, "表盘存储")
 if not os.path.exists(SAVE_PATH):
     os.makedirs(SAVE_PATH, exist_ok=True)
@@ -189,27 +237,21 @@ if not os.path.exists(SAVE_PATH):
 try:
     import serial
     import serial.tools.list_ports
-    import time
     SERIAL_AVAILABLE = True
     SERIAL_PORT = None
     BAUD_RATE = 9600
+    SERIAL_IMPORT_ERROR = ""
     print("串口功能: 已启用")
-except ImportError:
-    print("正在安装 pyserial...")
-    try:
-        import subprocess
-        import sys
-        subprocess.check_call([sys.executable, '-m', 'pip', 'install', 'pyserial', '--quiet'])
-        import serial
-        import serial.tools.list_ports
-        SERIAL_AVAILABLE = True
-        SERIAL_PORT = None
-        BAUD_RATE = 9600
-        print("串口功能: 已启用（已自动安装 pyserial）")
-    except Exception as e:
-        SERIAL_AVAILABLE = False
-        SERIAL_PORT = None
-        print(f"警告: 无法安装 pyserial，串口功能已禁用: {e}")
+except ImportError as e:
+    serial = None
+    SERIAL_AVAILABLE = False
+    SERIAL_PORT = None
+    BAUD_RATE = 9600
+    SERIAL_IMPORT_ERROR = str(e)
+    if hasattr(sys, "_MEIPASS"):
+        print("警告: 打包程序缺少 pyserial，串口功能已禁用。请重新安装最新安装包。")
+    else:
+        print("警告: 未安装 pyserial，串口功能已禁用。请先运行: pip install -r requirements.txt")
 
 SERIAL_LOCK = threading.RLock()
 
@@ -388,11 +430,118 @@ def get_action_label(action):
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SPECTROMETER_SECRET_KEY") or APP_CONFIG["secret_key"]
+DESKTOP_LAUNCH_TOKEN = os.environ.get("SPECTROMETER_DESKTOP_TOKEN", "").strip()
+DESKTOP_TOKEN_SESSION_KEY = "desktop_launch_token_ok"
 APP_BUILD_VERSION = "qa-db-20260614-2"
+DIAL_RECOGNITION_DEFAULT_MAX_IMAGE_BYTES = 12 * 1024 * 1024
 DIAL_RECOGNITION_MAX_REQUEST_BYTES = max(
-    DIAL_RECOGNITION_MAX_IMAGE_BYTES + 1024 * 1024,
-    DIAL_RECOGNITION_MAX_IMAGE_BYTES * 2,
+    DIAL_RECOGNITION_DEFAULT_MAX_IMAGE_BYTES + 1024 * 1024,
+    DIAL_RECOGNITION_DEFAULT_MAX_IMAGE_BYTES * 2,
 )
+MODEL_PRELOAD_LOCK = threading.Lock()
+MODEL_PRELOAD_STATE = {
+    "status": "idle",
+    "message": "模型尚未预热",
+    "started_at": "",
+    "finished_at": "",
+    "error": "",
+}
+
+
+def get_dial_recognition_service():
+    from 图像识别.image_recognition import (
+        MAX_IMAGE_BYTES,
+        recognize_image_with_timeout,
+    )
+    return MAX_IMAGE_BYTES, recognize_image_with_timeout
+
+
+def get_focus_detection_service():
+    from 自动对焦.cross_detector import (
+        analyze_focus_quality as analyze_focus_quality_impl,
+        detect_cross_from_image_with_timeout,
+    )
+    return analyze_focus_quality_impl, detect_cross_from_image_with_timeout
+
+
+def model_preload_snapshot():
+    with MODEL_PRELOAD_LOCK:
+        return dict(MODEL_PRELOAD_STATE)
+
+
+def set_model_preload_state(**updates):
+    with MODEL_PRELOAD_LOCK:
+        MODEL_PRELOAD_STATE.update(updates)
+
+
+def preload_models_worker():
+    try:
+        set_model_preload_state(
+            status="loading",
+            message="正在加载图像识别模型",
+            error="",
+            started_at=datetime.datetime.now().isoformat(timespec="seconds"),
+            finished_at="",
+        )
+
+        from 图像识别 import image_recognition as dial_recognition
+        dial_model = dial_recognition.load_model()
+        if dial_model is None:
+            raise RuntimeError(dial_recognition.LAST_MODEL_ERROR or "图像识别模型加载失败")
+
+        set_model_preload_state(message="正在加载自动对焦模型")
+        from 自动对焦 import cross_detector
+        cross_detector.load_cross_model()
+
+        set_model_preload_state(
+            status="ready",
+            message="图像识别与自动对焦模型已就绪",
+            finished_at=datetime.datetime.now().isoformat(timespec="seconds"),
+            error="",
+        )
+    except Exception as e:
+        set_model_preload_state(
+            status="error",
+            message="模型预热失败",
+            finished_at=datetime.datetime.now().isoformat(timespec="seconds"),
+            error=str(e),
+        )
+        print(f"模型预热失败: {e}")
+
+
+def start_model_preload():
+    with MODEL_PRELOAD_LOCK:
+        if MODEL_PRELOAD_STATE["status"] in ("loading", "ready"):
+            return dict(MODEL_PRELOAD_STATE)
+        MODEL_PRELOAD_STATE.update({
+            "status": "loading",
+            "message": "模型预热任务已启动",
+            "error": "",
+            "started_at": datetime.datetime.now().isoformat(timespec="seconds"),
+            "finished_at": "",
+        })
+
+    thread = threading.Thread(target=preload_models_worker, daemon=True)
+    thread.start()
+    return model_preload_snapshot()
+
+
+@app.before_request
+def enforce_desktop_launch_token():
+    if not DESKTOP_LAUNCH_TOKEN or request.endpoint == 'static':
+        return None
+    if not is_loopback_remote_addr(request.remote_addr):
+        return None
+
+    provided_token = request.args.get("desktop_token", "")
+    if provided_token and hmac.compare_digest(provided_token, DESKTOP_LAUNCH_TOKEN):
+        session[DESKTOP_TOKEN_SESSION_KEY] = True
+        return None
+
+    if session.get(DESKTOP_TOKEN_SESSION_KEY):
+        return None
+
+    return make_response("本地桌面会话令牌无效，请从分光计启动器打开系统。", 403)
 
 
 @app.after_request
@@ -445,6 +594,7 @@ def normalize_report_payload(data):
 
     return {
         "username": session.get("username", ""),
+        "submission_id": data.get("submission_id") or data.get("client_report_id") or secrets.token_hex(16),
         "timestamp": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "student": {
             "name": data.get("studentName", ""),
@@ -743,6 +893,297 @@ def update_report_index(report_data, report_dir, files):
         })
 
 
+def get_app_http_port():
+    configured_port = os.environ.get("SPECTROMETER_APP_PORT", "").strip()
+    if configured_port.isdigit():
+        return int(configured_port)
+    return 5000
+
+
+def get_lan_ipv4_addresses():
+    addresses = set()
+
+    try:
+        hostname = socket.gethostname()
+        for info in socket.getaddrinfo(hostname, None, socket.AF_INET):
+            address = info[4][0]
+            ip = ipaddress.ip_address(address)
+            if not ip.is_loopback and not ip.is_link_local:
+                addresses.add(address)
+    except Exception as e:
+        print(f"获取主机名局域网地址失败: {e}")
+
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("8.8.8.8", 80))
+            address = sock.getsockname()[0]
+            ip = ipaddress.ip_address(address)
+            if not ip.is_loopback and not ip.is_link_local:
+                addresses.add(address)
+    except Exception:
+        pass
+
+    return sorted(addresses)
+
+
+def is_lan_request(remote_addr):
+    try:
+        ip = ipaddress.ip_address(remote_addr or "")
+        return ip.is_loopback or ip.is_private or ip.is_link_local
+    except ValueError:
+        return False
+
+
+def get_response_url_for_peer(peer_host):
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.connect((peer_host, TEACHER_DISCOVERY_PORT))
+            address = probe.getsockname()[0]
+    except Exception:
+        addresses = get_lan_ipv4_addresses()
+        address = addresses[0] if addresses else "127.0.0.1"
+
+    return f"http://{address}:{get_app_http_port()}"
+
+
+def teacher_discovery_worker():
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.bind(("", TEACHER_DISCOVERY_PORT))
+            while True:
+                data, peer = sock.recvfrom(2048)
+                if data != TEACHER_DISCOVERY_MESSAGE:
+                    continue
+                with TEACHER_RECEIVER_LOCK:
+                    active = TEACHER_RECEIVER_STATE["active"]
+                if not active:
+                    continue
+
+                payload = {
+                    "type": "SPECTROMETER_TEACHER_RECEIVER_V1",
+                    "instance_id": INSTANCE_ID,
+                    "url": get_response_url_for_peer(peer[0]),
+                    "port": get_app_http_port(),
+                    "build": APP_BUILD_VERSION,
+                }
+                sock.sendto(json.dumps(payload, ensure_ascii=False).encode("utf-8"), peer)
+    except Exception as e:
+        with TEACHER_RECEIVER_LOCK:
+            TEACHER_RECEIVER_STATE["last_error"] = str(e)
+        print(f"教师端发现服务异常: {e}")
+
+
+def enable_teacher_receiver():
+    with TEACHER_RECEIVER_LOCK:
+        TEACHER_RECEIVER_STATE["active"] = True
+        if TEACHER_RECEIVER_STATE["thread_started"]:
+            return
+        TEACHER_RECEIVER_STATE["thread_started"] = True
+
+    thread = threading.Thread(target=teacher_discovery_worker, daemon=True)
+    thread.start()
+
+
+def disable_teacher_receiver():
+    with TEACHER_RECEIVER_LOCK:
+        TEACHER_RECEIVER_STATE["active"] = False
+
+
+def discover_teacher_receivers(timeout_seconds=1.8):
+    receivers = []
+    seen = set()
+    deadline = time.time() + timeout_seconds
+
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            sock.settimeout(0.35)
+            sock.sendto(TEACHER_DISCOVERY_MESSAGE, ("255.255.255.255", TEACHER_DISCOVERY_PORT))
+
+            while time.time() < deadline:
+                try:
+                    data, peer = sock.recvfrom(4096)
+                except socket.timeout:
+                    continue
+                try:
+                    payload = json.loads(data.decode("utf-8"))
+                except Exception:
+                    continue
+                if payload.get("type") != "SPECTROMETER_TEACHER_RECEIVER_V1":
+                    continue
+                receiver_id = payload.get("instance_id", "")
+                url = str(payload.get("url") or "").rstrip("/")
+                if not url or receiver_id == INSTANCE_ID or url in seen:
+                    continue
+                seen.add(url)
+                receivers.append({
+                    "url": url,
+                    "instance_id": receiver_id,
+                    "peer": peer[0],
+                    "build": payload.get("build", ""),
+                })
+    except Exception as e:
+        print(f"发现教师端失败: {e}")
+
+    return receivers
+
+
+def normalize_received_report_payload(data):
+    report = data.get("report") if isinstance(data.get("report"), dict) else data
+    if not isinstance(report, dict):
+        raise ValueError("报告数据格式无效")
+
+    if isinstance(report.get("student"), dict) and isinstance(report.get("score"), dict):
+        report_data = dict(report)
+        report_data.setdefault("username", data.get("source_username") or "student")
+        report_data.setdefault("timestamp", datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+        report_data.setdefault("experiment_date", "")
+        report_data.setdefault("answers", {})
+        report_data.setdefault("history_refs", {})
+        report_data.setdefault("recognition_records", [])
+        report_data.setdefault("chat_history", [])
+        report_data.setdefault("captured_photos", [])
+        report_data.setdefault(
+            "submission_id",
+            data.get("submission_id") or report.get("submission_id") or secrets.token_hex(16)
+        )
+        return report_data
+
+    return normalize_report_payload({
+        **report,
+        "submission_id": data.get("submission_id") or report.get("submission_id"),
+    })
+
+
+def find_report_by_submission_id(submission_id):
+    if not submission_id or not os.path.isdir(REPORTS_PATH):
+        return None
+    for entry in os.scandir(REPORTS_PATH):
+        if not entry.is_dir():
+            continue
+        report_json = os.path.join(entry.path, "report.json")
+        if not os.path.isfile(report_json):
+            continue
+        report_data = read_json_file(report_json, {})
+        if report_data.get("submission_id") == submission_id:
+            return entry.path
+    return None
+
+
+def rebuild_report_index():
+    if os.path.exists(REPORT_INDEX_PATH):
+        os.remove(REPORT_INDEX_PATH)
+
+    if not os.path.isdir(REPORTS_PATH):
+        ensure_directory(REPORTS_PATH)
+        return
+
+    report_entries = []
+    for entry in os.scandir(REPORTS_PATH):
+        if not entry.is_dir():
+            continue
+        report_json = os.path.join(entry.path, "report.json")
+        if not os.path.isfile(report_json):
+            continue
+        report_data = read_json_file(report_json, {})
+        if not report_data:
+            continue
+        report_entries.append((entry.path, report_data))
+
+    report_entries.sort(key=lambda item: item[1].get("timestamp", ""))
+    for report_dir, report_data in report_entries:
+        files = {
+            "json": os.path.join(report_dir, "report.json"),
+            "csv": os.path.join(report_dir, "report.csv"),
+            "pdf": os.path.join(report_dir, "report.pdf"),
+        }
+        update_report_index(report_data, report_dir, files)
+
+
+def resolve_report_dir_by_key(report_key):
+    key = str(report_key or "").strip()
+    if (
+        not key
+        or os.path.basename(key) != key
+        or re.search(r'[<>:"/\\|?*\x00-\x1f]', key)
+    ):
+        return None
+
+    base = os.path.abspath(REPORTS_PATH)
+    target = os.path.abspath(os.path.join(REPORTS_PATH, key))
+    if target == base or not target.startswith(base + os.sep):
+        return None
+    return target
+
+
+def delete_report_by_key(report_key):
+    target = resolve_report_dir_by_key(report_key)
+    if not target or not os.path.isdir(target):
+        return False
+
+    shutil.rmtree(target)
+    rebuild_report_index()
+    return True
+
+
+def clear_all_reports():
+    ensure_directory(REPORTS_PATH)
+    deleted_count = 0
+    for entry in os.scandir(REPORTS_PATH):
+        if entry.is_dir():
+            shutil.rmtree(entry.path)
+            deleted_count += 1
+        elif entry.is_file() and entry.name == os.path.basename(REPORT_INDEX_PATH):
+            os.remove(entry.path)
+
+    if os.path.exists(REPORT_INDEX_PATH):
+        os.remove(REPORT_INDEX_PATH)
+    return deleted_count
+
+
+def forward_report_to_teacher(report_data):
+    receivers = discover_teacher_receivers()
+    if not receivers:
+        return {
+            "success": False,
+            "message": "未发现同一热点内已打开教师端评分系统的电脑",
+            "receivers": [],
+        }
+
+    errors = []
+    for receiver in receivers:
+        try:
+            response = requests.post(
+                f"{receiver['url']}/teacher/receive_report",
+                json={
+                    "source_instance_id": INSTANCE_ID,
+                    "source_username": session.get("username", "student"),
+                    "submission_id": report_data.get("submission_id"),
+                    "report": report_data,
+                },
+                timeout=4,
+            )
+            result = response.json()
+            if response.ok and result.get("success"):
+                return {
+                    "success": True,
+                    "message": result.get("message", "已同步到教师端"),
+                    "teacher_url": receiver["url"],
+                    "report_dir": result.get("report_dir", ""),
+                }
+            errors.append(f"{receiver['url']}: {result.get('message', response.status_code)}")
+        except Exception as e:
+            errors.append(f"{receiver['url']}: {e}")
+
+    return {
+        "success": False,
+        "message": "发现教师端但同步失败",
+        "receivers": receivers,
+        "errors": errors,
+    }
+
+
 def save_report_bundle(report_data):
     timestamp_slug = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
     student_name = safe_filename(report_data["student"].get("name"), "未命名学生")
@@ -783,6 +1224,180 @@ def save_report_bundle(report_data):
         "pdf_message": pdf_message
     }
 
+
+def report_file_download_url(report_dir, filename):
+    return url_for(
+        'download_report_file',
+        report_dir=os.path.basename(report_dir),
+        filename=filename
+    )
+
+
+def read_saved_reports():
+    reports = []
+    if not os.path.isdir(REPORTS_PATH):
+        return reports
+
+    for entry in os.scandir(REPORTS_PATH):
+        if not entry.is_dir():
+            continue
+
+        report_json = os.path.join(entry.path, "report.json")
+        if not os.path.isfile(report_json):
+            continue
+
+        report_data = read_json_file(report_json, {})
+        if not report_data:
+            continue
+
+        student = report_data.get("student", {}) if isinstance(report_data.get("student"), dict) else {}
+        score = report_data.get("score", {}) if isinstance(report_data.get("score"), dict) else {}
+        history_refs = report_data.get("history_refs", {}) if isinstance(report_data.get("history_refs"), dict) else {}
+
+        reports.append({
+            "report_dir": entry.path,
+            "report_key": entry.name,
+            "timestamp": report_data.get("timestamp", ""),
+            "username": report_data.get("username", ""),
+            "student": {
+                "name": student.get("name") or "未填写",
+                "id": student.get("id") or "未填写",
+                "class": student.get("class") or "未填写",
+            },
+            "experiment_date": report_data.get("experiment_date", ""),
+            "score": {
+                "total": score.get("total", 0),
+                "grade": score.get("grade", ""),
+                "sections": score.get("sections", {}),
+                "feedback": score.get("feedback", []),
+            },
+            "history_refs": {
+                "recognition_count": history_refs.get("recognition_count", 0),
+                "chat_count": history_refs.get("chat_count", 0),
+                "captured_photo_count": history_refs.get("captured_photo_count", 0),
+            },
+            "downloads": {
+                "json": report_file_download_url(entry.path, "report.json"),
+                "csv": report_file_download_url(entry.path, "report.csv"),
+                "html": report_file_download_url(entry.path, "report.html"),
+                "pdf": report_file_download_url(entry.path, "report.pdf"),
+            }
+        })
+
+    reports.sort(key=lambda item: item.get("timestamp", ""), reverse=True)
+    return reports
+
+
+def build_teacher_report_summary():
+    reports = read_saved_reports()
+    grade_order = ["A", "B", "C", "D", "F"]
+    grade_counts = {grade: 0 for grade in grade_order}
+    class_counts = {}
+    question_stats = {}
+    total_scores = []
+
+    for report in reports:
+        score = report.get("score", {})
+        try:
+            total_scores.append(float(score.get("total", 0) or 0))
+        except (TypeError, ValueError):
+            total_scores.append(0)
+
+        grade = score.get("grade") or "未评级"
+        grade_counts[grade] = grade_counts.get(grade, 0) + 1
+
+        class_name = report.get("student", {}).get("class") or "未填写"
+        class_counts[class_name] = class_counts.get(class_name, 0) + 1
+
+        feedback = score.get("feedback", [])
+        if not isinstance(feedback, list):
+            continue
+
+        for item in feedback:
+            if not isinstance(item, dict):
+                continue
+            question = str(item.get("question") or "未命名题目")
+            stat = question_stats.setdefault(question, {
+                "question": question,
+                "score_sum": 0.0,
+                "max_sum": 0.0,
+                "count": 0,
+                "full_count": 0,
+                "low_count": 0,
+            })
+            try:
+                item_score = float(item.get("score", 0) or 0)
+                item_max = float(item.get("max", 0) or 0)
+            except (TypeError, ValueError):
+                item_score = 0
+                item_max = 0
+
+            stat["score_sum"] += item_score
+            stat["max_sum"] += item_max
+            stat["count"] += 1
+            if item_max > 0 and item_score >= item_max:
+                stat["full_count"] += 1
+            if item_max > 0 and (item_score / item_max) < 0.6:
+                stat["low_count"] += 1
+
+    question_summary = []
+    for stat in question_stats.values():
+        accuracy = round((stat["score_sum"] / stat["max_sum"]) * 100, 1) if stat["max_sum"] else 0
+        question_summary.append({
+            "question": stat["question"],
+            "accuracy": accuracy,
+            "average_score": round(stat["score_sum"] / stat["count"], 1) if stat["count"] else 0,
+            "average_max": round(stat["max_sum"] / stat["count"], 1) if stat["count"] else 0,
+            "submission_count": stat["count"],
+            "full_count": stat["full_count"],
+            "low_count": stat["low_count"],
+        })
+    question_summary.sort(key=lambda item: item["question"])
+
+    report_count = len(reports)
+    average_score = round(sum(total_scores) / report_count, 1) if report_count else 0
+    pass_count = sum(1 for score in total_scores if score >= 60)
+    latest_timestamp = reports[0]["timestamp"] if reports else ""
+
+    return {
+        "reports": reports,
+        "report_count": report_count,
+        "average_score": average_score,
+        "pass_rate": round((pass_count / report_count) * 100, 1) if report_count else 0,
+        "latest_timestamp": latest_timestamp,
+        "grade_counts": grade_counts,
+        "class_counts": class_counts,
+        "question_summary": question_summary,
+    }
+
+
+def get_lan_access_urls(port=None):
+    port = port or request.host.split(":")[-1]
+    addresses = set()
+
+    try:
+        hostname = socket.gethostname()
+        for info in socket.getaddrinfo(hostname, None, socket.AF_INET):
+            address = info[4][0]
+            ip = ipaddress.ip_address(address)
+            if not ip.is_loopback and not ip.is_link_local:
+                addresses.add(address)
+    except Exception as e:
+        print(f"获取主机名局域网地址失败: {e}")
+
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("8.8.8.8", 80))
+            address = sock.getsockname()[0]
+            ip = ipaddress.ip_address(address)
+            if not ip.is_loopback and not ip.is_link_local:
+                addresses.add(address)
+    except Exception:
+        pass
+
+    return [f"http://{address}:{port}" for address in sorted(addresses)]
+
+
 @app.route('/', methods=['GET', 'POST'])
 def login():
     is_setup = not admin_configured()
@@ -792,6 +1407,9 @@ def login():
     if request.method == 'POST':
         username = request.form.get('username', '').strip()
         password = request.form.get('password', '')
+        user_role = request.form.get('user_role', 'student').strip()
+        if user_role not in ('student', 'teacher'):
+            user_role = 'student'
 
         if is_setup:
             confirm_password = request.form.get('confirm_password', '')
@@ -804,6 +1422,8 @@ def login():
 
             save_admin_credential(username, password)
             session['username'] = username
+            session['user_role'] = 'teacher'
+            enable_teacher_receiver()
             return redirect(url_for('index'))
 
         if lock_remaining > 0:
@@ -818,6 +1438,9 @@ def login():
         if username == credential.get("username") and verify_password(password, credential):
             clear_login_failures(client_key)
             session['username'] = username
+            session['user_role'] = user_role
+            if user_role == 'teacher':
+                enable_teacher_receiver()
             return redirect(url_for('index'))
 
         attempt = record_login_failure(client_key)
@@ -838,7 +1461,7 @@ def index():
     if 'username' not in session:
         return redirect(url_for('login'))
     
-    return render_template('index.html', username=session['username'])
+    return render_template('index.html', username=session['username'], user_role=session.get('user_role', 'student'))
 
 @app.route('/app_version')
 def app_version():
@@ -848,6 +1471,25 @@ def app_version():
         "qa_database": get_database_path(),
         "llm": get_llm_status()
     })
+
+
+@app.route('/preload_models', methods=['POST'])
+@no_cache
+def preload_models():
+    return jsonify({
+        "success": True,
+        "preload": start_model_preload(),
+    })
+
+
+@app.route('/preload_models/status')
+@no_cache
+def preload_models_status():
+    return jsonify({
+        "success": True,
+        "preload": model_preload_snapshot(),
+    })
+
 
 @app.route('/ask_stream', methods=['POST'])
 def ask_stream():
@@ -954,7 +1596,8 @@ def image_recognition():
                 "message": "未提供图片数据",
                 "results": []
             })
-        
+
+        _, recognize_image = get_dial_recognition_service()
         result = recognize_image(image_data, recognition_type)
         return jsonify(result)
         
@@ -1010,7 +1653,7 @@ def control():
     if 'username' not in session:
         return redirect(url_for('login'))
     
-    return render_template('control.html', username=session['username'])
+    return render_template('control.html', username=session['username'], user_role=session.get('user_role', 'student'))
 
 @app.route('/control_motor', methods=['POST'])
 def control_motor():
@@ -1228,7 +1871,8 @@ def detect_cross():
         
         if not image_data:
             return jsonify({"success": False, "message": "未提供图片数据"})
-        
+
+        _, detect_cross_from_image = get_focus_detection_service()
         result = detect_cross_from_image(image_data)
         return jsonify(result)
         
@@ -1249,6 +1893,7 @@ def analyze_focus_quality_route():
         if not image_data:
             return jsonify({"success": False, "message": "未提供图片数据"})
 
+        analyze_focus_quality, _ = get_focus_detection_service()
         return jsonify(analyze_focus_quality(image_data, target))
 
     except Exception as e:
@@ -1267,7 +1912,8 @@ def auto_focus_step():
         
         if not image_data:
             return jsonify({"success": False, "message": "未提供图片数据"})
-        
+
+        analyze_focus_quality, _ = get_focus_detection_service()
         analysis = analyze_focus_quality(image_data, target)
         return jsonify({
             "success": analysis.get("success", False),
@@ -1279,6 +1925,7 @@ def auto_focus_step():
         return jsonify({"success": False, "message": f"自动对焦失败: {str(e)}"})
 
 @app.route('/check_connection')
+@login_required
 def check_connection():
     try:
         connected = is_serial_connected()
@@ -1287,6 +1934,7 @@ def check_connection():
         return jsonify({"connected": False})
 
 @app.route('/list_serial_ports')
+@login_required
 def list_serial_ports():
     """列出所有可用的串口设备"""
     if not SERIAL_AVAILABLE:
@@ -1309,6 +1957,7 @@ def list_serial_ports():
         return jsonify({"success": False, "message": f"获取串口列表失败: {str(e)}", "ports": []})
 
 @app.route('/connect_serial', methods=['POST'])
+@login_required
 def connect_serial():
     """手动连接指定串口"""
     global SERIAL_PORT
@@ -1358,6 +2007,7 @@ def connect_serial():
         return jsonify({"success": False, "message": f"连接失败: {str(e)}"})
 
 @app.route('/get_motor_status')
+@login_required
 def get_motor_status():
     try:
         if is_serial_connected():
@@ -1404,8 +2054,24 @@ def get_motor_status():
 def grading():
     if 'username' not in session:
         return redirect(url_for('login'))
-    
-    return render_template('grading.html', username=session['username'])
+
+    user_role = session.get('user_role', 'student')
+    if user_role == 'teacher':
+        enable_teacher_receiver()
+        return render_template(
+            'teacher_grading.html',
+            username=session['username'],
+            user_role=user_role,
+            summary=build_teacher_report_summary(),
+            lan_urls=get_lan_access_urls()
+        )
+
+    return render_template(
+        'grading.html',
+        username=session['username'],
+        user_role=user_role,
+        is_teacher=user_role == 'teacher'
+    )
 
 
 @app.route('/submit_grade', methods=['POST'])
@@ -1450,6 +2116,18 @@ def submit_report():
         report_data = normalize_report_payload(data)
         saved = save_report_bundle(report_data)
         print(f"实验报告已保存: {saved['report_dir']}")
+
+        with TEACHER_RECEIVER_LOCK:
+            saved_on_current_teacher = TEACHER_RECEIVER_STATE["active"]
+        if saved_on_current_teacher:
+            teacher_sync = {
+                "success": True,
+                "message": "已保存到当前教师端",
+                "teacher_url": request.host_url.rstrip("/"),
+                "report_dir": saved["report_dir"],
+            }
+        else:
+            teacher_sync = forward_report_to_teacher(report_data)
         
         return jsonify({
             'success': True,
@@ -1459,13 +2137,52 @@ def submit_report():
             'files': saved['files'],
             'download_url': url_for('download_report_file', report_dir=os.path.basename(saved['report_dir']), filename='report.json'),
             'pdf_success': saved['pdf_success'],
-            'pdf_message': saved['pdf_message']
+            'pdf_message': saved['pdf_message'],
+            'teacher_sync': teacher_sync
         })
     except Exception as e:
         return jsonify({
             'success': False,
             'message': f'实验报告提交失败: {str(e)}'
         })
+
+
+@app.route('/teacher/receive_report', methods=['POST'])
+@no_cache
+def receive_teacher_report():
+    if not is_lan_request(request.remote_addr):
+        return jsonify({'success': False, 'message': '仅允许同一局域网内提交报告'}), 403
+
+    with TEACHER_RECEIVER_LOCK:
+        receiver_active = TEACHER_RECEIVER_STATE["active"]
+    if not receiver_active:
+        return jsonify({'success': False, 'message': '教师端接收服务未开启，请先登录教师端并打开评分系统'}), 409
+
+    try:
+        data = request.get_json(silent=True) or {}
+        if data.get("source_instance_id") == INSTANCE_ID:
+            return jsonify({'success': True, 'message': '当前教师端已保存该报告', 'same_instance': True})
+
+        report_data = normalize_received_report_payload(data)
+        existing_report_dir = find_report_by_submission_id(report_data.get("submission_id"))
+        if existing_report_dir:
+            return jsonify({
+                'success': True,
+                'message': '教师端已接收过该报告',
+                'duplicate': True,
+                'report_dir': existing_report_dir,
+            })
+
+        saved = save_report_bundle(report_data)
+        print(f"教师端接收学生报告: {saved['report_dir']}")
+        return jsonify({
+            'success': True,
+            'message': '教师端已接收报告',
+            'report_dir': saved['report_dir'],
+            'download_url': url_for('download_report_file', report_dir=os.path.basename(saved['report_dir']), filename='report.json'),
+        })
+    except Exception as e:
+        return jsonify({'success': False, 'message': f'教师端接收报告失败: {str(e)}'}), 400
 
 
 @app.route('/download_report/<path:report_dir>/<path:filename>')
@@ -1479,6 +2196,58 @@ def download_report_file(report_dir, filename):
         return jsonify({'success': False, 'message': '报告文件不存在'}), 404
 
     return send_file(requested_path, as_attachment=True)
+
+
+@app.route('/teacher/reports')
+@no_cache
+def teacher_reports():
+    if 'username' not in session:
+        return jsonify({'success': False, 'message': '请先登录'}), 401
+    if session.get('user_role') != 'teacher':
+        return jsonify({'success': False, 'message': '仅教师端可查看报告汇总'}), 403
+    enable_teacher_receiver()
+
+    return jsonify({
+        'success': True,
+        'summary': build_teacher_report_summary()
+    })
+
+
+@app.route('/teacher/delete_report', methods=['POST'])
+@no_cache
+def teacher_delete_report():
+    if 'username' not in session:
+        return jsonify({'success': False, 'message': '请先登录'}), 401
+    if session.get('user_role') != 'teacher':
+        return jsonify({'success': False, 'message': '仅教师端可删除报告数据'}), 403
+
+    data = request.get_json(silent=True) or {}
+    report_key = data.get("report_key", "")
+    if not delete_report_by_key(report_key):
+        return jsonify({'success': False, 'message': '报告记录不存在或路径无效'}), 404
+
+    return jsonify({
+        'success': True,
+        'message': '报告记录已删除',
+        'summary': build_teacher_report_summary(),
+    })
+
+
+@app.route('/teacher/clear_reports', methods=['POST'])
+@no_cache
+def teacher_clear_reports():
+    if 'username' not in session:
+        return jsonify({'success': False, 'message': '请先登录'}), 401
+    if session.get('user_role') != 'teacher':
+        return jsonify({'success': False, 'message': '仅教师端可清空报告数据'}), 403
+
+    deleted_count = clear_all_reports()
+    return jsonify({
+        'success': True,
+        'message': f'已清空 {deleted_count} 份实验报告',
+        'deleted_count': deleted_count,
+        'summary': build_teacher_report_summary(),
+    })
 
 
 @app.route('/open_report_dir', methods=['POST'])
@@ -1516,8 +2285,11 @@ def open_report_dir():
 
 @app.route('/logout')
 def logout():
+    if session.get('user_role') == 'teacher':
+        disable_teacher_receiver()
     session.pop('username', None)
+    session.pop('user_role', None)
     return redirect(url_for('login'))
 
 if __name__ == '__main__':
-    app.run(debug=False, threaded=True)
+    app.run(host='0.0.0.0', port=5000, debug=False, threaded=True)

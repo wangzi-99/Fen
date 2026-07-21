@@ -2,14 +2,43 @@
 分光计图像识别系统 - 独立桌面应用启动器
 使用 PyWebView + 系统 Edge 浏览器（对摄像头/麦克风和语音识别支持更完善）
 """
-import subprocess
 import os
+import subprocess
 import sys
+
+
+DEFAULT_RUNTIME_PYTHON = r"D:\spectrometer-py310\python.exe"
+
+
+def bootstrap_default_runtime():
+    if getattr(sys, "frozen", False) or hasattr(sys, "_MEIPASS"):
+        return
+    if os.environ.get("SPECTROMETER_SKIP_RUNTIME_BOOTSTRAP") == "1":
+        return
+
+    expected = os.path.normcase(os.path.abspath(DEFAULT_RUNTIME_PYTHON))
+    current = os.path.normcase(os.path.abspath(sys.executable))
+    if current == expected:
+        return
+    if not os.path.exists(DEFAULT_RUNTIME_PYTHON):
+        print(f"警告: 默认运行环境不存在: {DEFAULT_RUNTIME_PYTHON}")
+        return
+
+    env = os.environ.copy()
+    env["SPECTROMETER_DEFAULT_RUNTIME"] = DEFAULT_RUNTIME_PYTHON
+    raise SystemExit(subprocess.call([DEFAULT_RUNTIME_PYTHON, *sys.argv], env=env))
+
+
+bootstrap_default_runtime()
+
+import importlib.util
 import threading
 import time
 import ctypes
+import secrets
 import socket
 import urllib.request
+import webbrowser
 
 try:
     import pyi_splash
@@ -105,37 +134,56 @@ print(f"  管理员权限: {'已启用' if admin_status else '未启用'}")
 print("=" * 50)
 print()
 
-def install_dependencies():
-    """安装必要依赖"""
-    packages = []
+def check_required_dependencies():
+    """Check startup dependencies without changing the runtime environment."""
+    missing_packages = []
     try:
         import webview
     except ImportError:
-        packages.append('pywebview')
+        missing_packages.append('pywebview')
     
     try:
         import flask
     except ImportError:
-        packages.append('flask')
+        missing_packages.append('flask')
     
-    if packages:
-        print(f"正在安装依赖: {', '.join(packages)}")
-        try:
-            subprocess.check_call([sys.executable, '-m', 'pip', 'install'] + packages + ['--quiet'])
-            print("依赖安装完成")
-        except Exception as e:
-            print(f"安装依赖时出错: {e}")
-            print("请手动运行: pip install pywebview flask")
+    if missing_packages:
+        package_text = ', '.join(missing_packages)
+        if hasattr(sys, "_MEIPASS"):
+            message = f"安装包缺少运行组件: {package_text}。请重新安装最新版本。"
+            detail = '请重新安装最新版本。'
+        else:
+            message = (
+                f"缺少运行依赖: {package_text}\n"
+                "请先在项目目录运行: pip install -r requirements.txt"
+            )
+            detail = '请先运行 pip install -r requirements.txt。'
+        print(message)
+        update_startup_progress(100, '运行依赖缺失', detail)
+        close_native_splash()
+        sys.exit(message)
 
 update_startup_progress(10, '正在准备桌面窗口...', '正在加载 PyWebView 运行组件。')
-install_dependencies()
+check_required_dependencies()
 
 # 导入模块````
 import webview
 
+APP_BIND_HOST = '0.0.0.0'
 APP_HOST = '127.0.0.1'
-APP_PORT = 5000
-APP_URL = f'http://{APP_HOST}:{APP_PORT}'
+APP_PORT = None
+APP_URL = ''
+APP_LAUNCH_URL = ''
+DESKTOP_TOKEN_PARAM = 'desktop_token'
+DESKTOP_LAUNCH_TOKEN = secrets.token_urlsafe(32)
+os.environ['SPECTROMETER_DESKTOP_TOKEN'] = DESKTOP_LAUNCH_TOKEN
+
+
+def set_app_port(port):
+    global APP_PORT, APP_URL, APP_LAUNCH_URL
+    APP_PORT = int(port)
+    APP_URL = f'http://{APP_HOST}:{APP_PORT}'
+    APP_LAUNCH_URL = f'{APP_URL}/?{DESKTOP_TOKEN_PARAM}={DESKTOP_LAUNCH_TOKEN}'
 
 
 def is_port_available(port):
@@ -146,10 +194,23 @@ def is_port_available(port):
 
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-            sock.bind((APP_HOST, port))
+            sock.bind((APP_BIND_HOST, port))
         return True
     except OSError:
         return False
+
+
+def choose_available_port():
+    for _ in range(20):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.bind((APP_BIND_HOST, 0))
+            candidate = sock.getsockname()[1]
+        if is_port_available(candidate):
+            return candidate
+    raise RuntimeError('无法分配本地随机端口')
+
+
+set_app_port(choose_available_port())
 
 STARTUP_HTML = """
 <!doctype html>
@@ -343,47 +404,28 @@ STARTUP_HTML = """
 """
 
 def check_image_dependencies():
-    """检查图像识别依赖。窗口已显示后再执行，避免黑屏等待。"""
-    update_startup_progress(34, '正在检查识别组件...', '正在加载 PyTorch 与图像识别依赖。')
-    print("\n检查图像识别依赖...")
-    try:
-        import torch
-        print(f"  torch: {torch.__version__}")
-    except ImportError:
-        print("  torch: 未安装")
+    """Lightweight dependency scan. Heavy model imports happen on first recognition use."""
+    update_startup_progress(34, '正在检查识别组件...', '正在快速确认组件文件。')
+    print("\n快速检查图像识别依赖...")
 
-    update_startup_progress(42, '正在检查识别组件...', '正在确认 YOLO 识别引擎。')
-    try:
-        from ultralytics import YOLO
-        print("  ultralytics: OK")
-    except ImportError:
-        print("  ultralytics: 未安装")
+    for package_name in ("cv2", "PIL", "numpy", "ultralytics", "torch"):
+        status = "OK" if importlib.util.find_spec(package_name) else "未安装"
+        print(f"  {package_name}: {status}")
 
-    try:
-        import einops
-        print("  einops: OK")
-    except ImportError:
-        print("  einops: 未安装")
-
-    try:
-        import functorch
-        print("  functorch: OK")
-    except ImportError:
-        print("  functorch: 未安装")
-
-    print("依赖检查完成\n")
-    update_startup_progress(52, '识别组件检查完成', '正在启动本地服务。')
+    print("识别组件快速检查完成，模型将在首次识别时加载\n")
+    update_startup_progress(52, '识别组件检查完成', '模型将在首次识别时按需加载。')
 
 def run_flask_server():
     """在后台线程运行 Flask 服务器"""
     try:
         os.chdir(BASE_DIR)
+        os.environ['SPECTROMETER_APP_PORT'] = str(APP_PORT)
         print(f"Flask 工作目录: {os.getcwd()}")
         print(f"Flask 监听地址: {APP_URL}")
         update_startup_progress(60, '正在启动本地服务...', '正在加载应用路由与实验模块。')
         from app import app
         update_startup_progress(72, '本地服务已启动', '正在等待登录界面就绪。')
-        app.run(host=APP_HOST, port=APP_PORT, debug=False, threaded=True, use_reloader=False)
+        app.run(host=APP_BIND_HOST, port=APP_PORT, debug=False, threaded=True, use_reloader=False)
     except Exception as e:
         print(f"Flask 服务器错误: {e}")
         import traceback
@@ -392,20 +434,20 @@ def run_flask_server():
 def check_server_ready():
     """检查 Flask 服务器是否就绪"""
     try:
-        response = urllib.request.urlopen(APP_URL, timeout=1)
-        return response.status == 200
+        response = urllib.request.urlopen(APP_LAUNCH_URL, timeout=1)
+        return response.status == 200 and bool(response.headers.get('X-Spectrometer-Build'))
     except:
         return False
 
-def wait_for_login_page(timeout_seconds=20):
+def wait_for_login_page(timeout_seconds=120):
     """等待 Flask 登录页主体内容可访问。"""
     deadline = time.time() + timeout_seconds
 
     while time.time() < deadline:
         try:
-            with urllib.request.urlopen(APP_URL, timeout=1) as response:
+            with urllib.request.urlopen(APP_LAUNCH_URL, timeout=1) as response:
                 html = response.read(51200).decode('utf-8', errors='ignore')
-                if response.status == 200 and 'login-container' in html:
+                if response.status == 200 and response.headers.get('X-Spectrometer-Build') and 'login-container' in html:
                     return True
         except Exception:
             pass
@@ -416,14 +458,14 @@ def wait_for_login_page(timeout_seconds=20):
 def show_window_when_ready(window):
     update_startup_progress(78, '正在加载登录界面...', '正在连接本地应用服务。')
     if wait_for_login_page():
-        print('✓ 登录界面已就绪')
+        print('[OK] 登录界面已就绪')
         update_startup_progress(92, '登录界面已就绪', '正在打开应用窗口。')
     else:
-        print('⚠ 登录界面检测超时，继续打开窗口')
+        print('[WARN] 登录界面检测超时，继续打开窗口')
         update_startup_progress(88, '登录界面检测超时', '将继续打开应用窗口。')
 
     def on_loaded():
-        print('✓ 页面加载完成')
+        print('[OK] 页面加载完成')
         update_startup_progress(100, '启动完成', '可以开始使用系统。')
         close_native_splash()
 
@@ -432,18 +474,35 @@ def show_window_when_ready(window):
     except Exception as e:
         print(f'绑定页面加载事件失败: {e}')
 
-    window.load_url(APP_URL)
+    window.load_url(APP_LAUNCH_URL)
+
+def start_server_before_window():
+    """Start Flask first, then let the desktop window open the ready login page directly."""
+    update_startup_progress(30, '正在准备本地服务...', '正在继续加载识别与实验服务。')
+
+    check_image_dependencies()
+
+    print('正在启动服务器...')
+    print(f'本次启动使用端口: {APP_PORT}')
+
+    server_thread = threading.Thread(target=run_flask_server, daemon=True)
+    server_thread.start()
+
+    print('等待登录界面就绪...')
+    update_startup_progress(78, '正在加载登录界面...', '正在连接本地应用服务。')
+    if wait_for_login_page():
+        print('[OK] 登录界面已就绪')
+        update_startup_progress(92, '登录界面已就绪', '正在打开应用窗口。')
+        return True
+
+    print('[WARN] 登录界面检测超时，继续打开窗口')
+    update_startup_progress(88, '登录界面检测超时', '将继续打开应用窗口。')
+    return False
 
 def run_boot_sequence(window):
     """Run slow startup work after the lightweight WebView loading page appears."""
     update_startup_progress(30, '启动窗口已显示', '正在继续加载识别与实验服务。')
     close_native_splash()
-
-    if not is_port_available(APP_PORT):
-        message = '端口 5000 已被占用，请关闭旧的分光计程序后重新启动。'
-        print(f'启动失败: {message}')
-        update_startup_progress(100, '端口 5000 已被占用', message)
-        return
 
     check_image_dependencies()
 
@@ -460,8 +519,8 @@ def run_boot_sequence(window):
     for i in range(20):  # 最多等4秒，每0.2秒检测一次
         time.sleep(0.2)
         try:
-            response = urllib.request.urlopen(APP_URL, timeout=0.5)
-            if response.status == 200:
+            response = urllib.request.urlopen(APP_LAUNCH_URL, timeout=0.5)
+            if response.status == 200 and response.headers.get('X-Spectrometer-Build'):
                 server_ready = True
                 update_startup_progress(82, '本地服务响应正常', '正在准备登录界面。')
                 break
@@ -469,9 +528,9 @@ def run_boot_sequence(window):
             pass
 
     if server_ready:
-        print('✓ 服务器已就绪')
+        print('[OK] 服务器已就绪')
     else:
-        print('⚠ 服务器检测超时，继续尝试启动...')
+        print('[WARN] 服务器检测超时，继续尝试启动...')
 
     print(f'服务器地址: {APP_URL}')
     print()
@@ -482,18 +541,46 @@ def boot_application(window):
     boot_thread = threading.Thread(target=run_boot_sequence, args=(window,), daemon=True)
     boot_thread.start()
 
+def run_browser_fallback(reason, server_started=False):
+    """Start the local server and open the app in the system browser."""
+    print(f'启动浏览器兜底模式: {reason}')
+    close_native_splash()
+
+    if not server_started:
+        check_image_dependencies()
+
+        print('正在启动服务器...')
+        print(f'本次启动使用端口: {APP_PORT}')
+        server_thread = threading.Thread(target=run_flask_server, daemon=True)
+        server_thread.start()
+
+    if wait_for_login_page():
+        print(f'[OK] 登录界面已就绪，正在打开默认浏览器: {APP_URL}')
+    else:
+        print(f'[WARN] 登录界面检测超时，仍将打开默认浏览器: {APP_URL}')
+
+    webbrowser.open(APP_LAUNCH_URL)
+    print('服务器将继续运行，按 Ctrl+C 停止...')
+    while True:
+        time.sleep(1)
+
 def main():
     global _startup_window
 
+    server_started = False
+
     # 尝试创建 PyWebView 窗口
     try:
+        print('正在准备应用服务...')
+        start_server_before_window()
+        server_started = True
+
         print('正在准备应用窗口...')
         
-        # 先显示轻量启动页，避免登录页尚未渲染时露出空白 WebView。
-        update_startup_progress(22, '正在创建启动窗口...', '应用窗口即将显示。')
+        update_startup_progress(94, '正在创建应用窗口...', '登录界面即将显示。')
         window = webview.create_window(
             title='分光计图像识别系统',
-            html=STARTUP_HTML,
+            url=APP_LAUNCH_URL,
             width=1400,
             height=900,
             min_size=(1024, 768),
@@ -505,43 +592,37 @@ def main():
             on_top=False
         )
         _startup_window = window
+
+        def on_loaded():
+            print('[OK] 页面加载完成')
+            update_startup_progress(100, '启动完成', '可以开始使用系统。')
+            close_native_splash()
+
+        try:
+            window.events.loaded += on_loaded
+        except Exception as e:
+            print(f'绑定页面加载事件失败: {e}')
+            close_native_splash()
         
         # 启动窗口（尝试使用不同引擎）
         print('正在加载页面...')
         try:
             # 尝试使用 edgechromium 引擎
-            update_startup_progress(28, '启动窗口已创建', '正在进入桌面应用运行循环。')
-            webview.start(boot_application, args=(window,), gui='edgechromium', debug=False, http_server=False)
+            update_startup_progress(96, '应用窗口已创建', '正在进入桌面应用运行循环。')
+            webview.start(gui='edgechromium', debug=False, http_server=False)
         except Exception as e1:
             print(f'Edge 引擎失败: {e1}')
             try:
                 # 尝试使用默认引擎
                 print('使用默认引擎...')
-                webview.start(boot_application, args=(window,), debug=False, http_server=False)
+                webview.start(debug=False, http_server=False)
             except Exception as e2:
                 print(f'启动失败: {e2}')
-                print()
-                print('=' * 50)
-                print('桌面窗口启动失败！')
-                print('=' * 50)
-                print()
-                print(f'请在浏览器中访问: {APP_URL}')
-                print()
-                print('服务器将继续运行，按 Ctrl+C 停止...')
-                while True:
-                    time.sleep(1)
+                run_browser_fallback(f'桌面窗口启动失败: {e2}', server_started=server_started)
     except Exception as e:
         print(f'窗口创建失败: {e}')
-        print()
-        print('=' * 50)
-        print('桌面窗口启动失败！')
-        print('=' * 50)
-        print()
-        print(f'请在浏览器中访问: {APP_URL}')
-        print()
-        print('服务器将继续运行，按 Ctrl+C 停止...')
-        while True:
-            time.sleep(1)
+        run_browser_fallback(f'窗口创建失败: {e}', server_started=server_started)
 
 if __name__ == '__main__':
     main()
+

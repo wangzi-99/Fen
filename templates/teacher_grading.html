@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>教师端评分系统 - 报告汇总</title>
+    <link rel="stylesheet" href="/static/instrument-ui.css?v=teacher-ui-20260720-2">
+</head>
+<body class="ui-grading ui-teacher-grading teacher-summary-page">
+    <header class="header teacher-summary-header">
+        <div class="header-left">
+            <div class="grading-title-row">
+                <h1>教师端评分系统</h1>
+                <span class="grading-role-badge">教师端</span>
+            </div>
+            <p>接收学生端提交的实验报告，汇总题型准确率与成绩分布</p>
+        </div>
+        <div class="header-right">
+            <a href="/index" class="btn-nav">主工作台</a>
+            <a href="/control" class="btn-nav">操控系统</a>
+            <button type="button" class="btn-print" onclick="printTeacherSummary()">打印数据</button>
+            <button type="button" class="btn-danger" onclick="clearTeacherReports()">清空本次数据</button>
+            <button type="button" class="btn-nav" onclick="refreshTeacherReports()">刷新报告</button>
+            <button type="button" class="btn-nav" onclick="handleLogout()">退出登录</button>
+        </div>
+    </header>
+
+    <main class="teacher-summary-shell">
+        <section class="teacher-network-panel">
+            <div>
+                <h2>学生端接入</h2>
+                <p>学生端连接同一无线网络后，访问下方地址登录学生端并提交报告；提交成功后会自动进入本页汇总。</p>
+            </div>
+            <div class="teacher-network-stack">
+                <div class="teacher-network-address">
+                    <span>教师本机</span>
+                    <strong id="serverAddress">http://{{ request.host }}</strong>
+                </div>
+                <div class="teacher-network-address teacher-network-address-primary">
+                    <span>学生端访问地址</span>
+                    {% if lan_urls %}
+                    <strong id="studentAccessAddress">{{ lan_urls[0] }}</strong>
+                    {% else %}
+                    <strong id="studentAccessAddress">请确认已连接无线网络</strong>
+                    {% endif %}
+                </div>
+                {% if lan_urls|length > 1 %}
+                <div class="teacher-network-alt">
+                    其他网卡：{{ lan_urls[1:] | join('，') }}
+                </div>
+                {% endif %}
+            </div>
+        </section>
+
+        <section class="teacher-metrics" aria-label="汇总指标">
+            <article class="teacher-metric">
+                <span>已接收报告</span>
+                <strong id="metricReportCount">{{ summary.report_count }}</strong>
+            </article>
+            <article class="teacher-metric">
+                <span>平均分</span>
+                <strong id="metricAverageScore">{{ summary.average_score }}</strong>
+            </article>
+            <article class="teacher-metric">
+                <span>及格率</span>
+                <strong id="metricPassRate">{{ summary.pass_rate }}%</strong>
+            </article>
+            <article class="teacher-metric">
+                <span>最近提交</span>
+                <strong id="metricLatestTime">{{ summary.latest_timestamp or '暂无' }}</strong>
+            </article>
+            <article class="teacher-metric teacher-metric-status">
+                <span>接收状态</span>
+                <strong id="metricReceiveStatus">实时监听</strong>
+                <small id="metricRefreshTime">等待刷新</small>
+            </article>
+        </section>
+
+        <section class="teacher-insights" aria-label="教学分析摘要">
+            <article class="teacher-insight-card">
+                <div class="teacher-insight-title">
+                    <span>薄弱题型</span>
+                    <strong id="weakQuestionCount">0</strong>
+                </div>
+                <div class="teacher-insight-list" id="weakQuestionList"></div>
+            </article>
+            <article class="teacher-insight-card">
+                <div class="teacher-insight-title">
+                    <span>最新提交</span>
+                    <strong id="latestSubmitter">暂无</strong>
+                </div>
+                <div class="teacher-insight-note" id="latestSubmitNote">等待学生端提交报告</div>
+            </article>
+            <article class="teacher-insight-card">
+                <div class="teacher-insight-title">
+                    <span>成绩区间</span>
+                    <strong id="scoreRange">暂无</strong>
+                </div>
+                <div class="teacher-insight-note" id="scoreRangeNote">提交后自动计算最高分与最低分</div>
+            </article>
+        </section>
+
+        <section class="teacher-dashboard">
+            <article class="teacher-panel teacher-panel-wide">
+                <div class="teacher-panel-header">
+                    <div>
+                        <h2>各题型答案准确率</h2>
+                        <p>按每题得分占满分比例汇总多个学生端提交结果</p>
+                    </div>
+                    <div class="teacher-segmented" aria-label="题型排序">
+                        <button type="button" class="active" data-sort="weak" onclick="setQuestionSort('weak', this)">薄弱优先</button>
+                        <button type="button" data-sort="order" onclick="setQuestionSort('order', this)">题号顺序</button>
+                    </div>
+                </div>
+                <div class="teacher-chart-list" id="questionAccuracyChart"></div>
+            </article>
+
+            <div class="teacher-side-stack">
+                <article class="teacher-panel">
+                    <div class="teacher-panel-header">
+                        <div>
+                            <h2>成绩等级分布</h2>
+                            <p>A 至 F 等级人数统计</p>
+                        </div>
+                    </div>
+                    <div class="teacher-grade-chart" id="gradeChart"></div>
+                </article>
+
+                <article class="teacher-panel">
+                    <div class="teacher-panel-header">
+                        <div>
+                            <h2>班级提交分布</h2>
+                            <p>用于检查各班提交进度</p>
+                        </div>
+                    </div>
+                    <div class="teacher-class-chart" id="classChart"></div>
+                </article>
+            </div>
+        </section>
+
+        <section class="teacher-panel teacher-report-panel">
+            <div class="teacher-panel-header">
+                <div>
+                    <h2>学生实验报告列表</h2>
+                    <p>保留打印与下载数据功能，不在教师端填写报告</p>
+                </div>
+                <div class="teacher-filter">
+                    <input type="search" id="reportSearch" placeholder="搜索姓名、学号、班级" oninput="renderReportTable()">
+                </div>
+            </div>
+
+            <div class="teacher-table-wrap">
+                <table class="teacher-report-table">
+                    <thead>
+                        <tr>
+                            <th>提交时间</th>
+                            <th>姓名</th>
+                            <th>学号</th>
+                            <th>班级</th>
+                            <th>总分</th>
+                            <th>等级</th>
+                            <th>历史数据</th>
+                            <th class="teacher-actions-col">数据</th>
+                        </tr>
+                    </thead>
+                    <tbody id="reportTableBody"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    <script id="teacherSummaryData" type="application/json">{{ summary | tojson }}</script>
+    <script>
+        let teacherSummary = JSON.parse(document.getElementById('teacherSummaryData').textContent || '{}');
+        let lastReportCount = Number(teacherSummary.report_count || 0);
+        let questionSortMode = 'weak';
+
+        function handleLogout() {
+            window.location.href = '/logout';
+        }
+
+        function escapeHtml(value) {
+            return String(value ?? '').replace(/[&<>"']/g, char => ({
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                '"': '&quot;',
+                "'": '&#39;'
+            }[char]));
+        }
+
+        function pct(value) {
+            const numeric = Number(value) || 0;
+            return Math.max(0, Math.min(100, numeric));
+        }
+
+        function renderMetrics() {
+            document.getElementById('metricReportCount').textContent = teacherSummary.report_count || 0;
+            document.getElementById('metricAverageScore').textContent = teacherSummary.average_score || 0;
+            document.getElementById('metricPassRate').textContent = `${teacherSummary.pass_rate || 0}%`;
+            document.getElementById('metricLatestTime').textContent = teacherSummary.latest_timestamp || '暂无';
+            document.getElementById('metricReceiveStatus').textContent = '实时监听';
+            document.getElementById('metricRefreshTime').textContent = `更新于 ${new Date().toLocaleTimeString()}`;
+        }
+
+        function renderInsights() {
+            const questions = teacherSummary.question_summary || [];
+            const reports = teacherSummary.reports || [];
+            const weakQuestions = questions
+                .filter(item => Number(item.accuracy || 0) < 70)
+                .sort((left, right) => Number(left.accuracy || 0) - Number(right.accuracy || 0))
+                .slice(0, 3);
+
+            document.getElementById('weakQuestionCount').textContent = weakQuestions.length;
+            document.getElementById('weakQuestionList').innerHTML = weakQuestions.length
+                ? weakQuestions.map(item => `
+                    <div class="teacher-insight-row">
+                        <span>${escapeHtml(item.question)}</span>
+                        <b>${escapeHtml(item.accuracy)}%</b>
+                    </div>
+                `).join('')
+                : '<div class="teacher-insight-empty">暂无低于 70% 的题型</div>';
+
+            const latest = reports[0];
+            if (latest) {
+                const student = latest.student || {};
+                const score = latest.score || {};
+                document.getElementById('latestSubmitter').textContent = student.name || '未填写';
+                document.getElementById('latestSubmitNote').textContent = `${latest.timestamp || '-'}，${student.class || '未填写班级'}，${score.total ?? 0} 分`;
+            } else {
+                document.getElementById('latestSubmitter').textContent = '暂无';
+                document.getElementById('latestSubmitNote').textContent = '等待学生端提交报告';
+            }
+
+            const scores = reports.map(report => Number(report.score?.total || 0));
+            if (scores.length) {
+                const high = Math.max(...scores);
+                const low = Math.min(...scores);
+                document.getElementById('scoreRange').textContent = `${low} - ${high}`;
+                document.getElementById('scoreRangeNote').textContent = `${scores.length} 份报告参与统计`;
+            } else {
+                document.getElementById('scoreRange').textContent = '暂无';
+                document.getElementById('scoreRangeNote').textContent = '提交后自动计算最高分与最低分';
+            }
+        }
+
+        function sortedQuestions(items) {
+            const copy = [...items];
+            if (questionSortMode === 'weak') {
+                return copy.sort((left, right) => Number(left.accuracy || 0) - Number(right.accuracy || 0));
+            }
+            return copy.sort((left, right) => String(left.question || '').localeCompare(String(right.question || ''), 'zh-CN', { numeric: true }));
+        }
+
+        function setQuestionSort(mode, button) {
+            questionSortMode = mode;
+            document.querySelectorAll('.teacher-segmented button').forEach(item => {
+                item.classList.toggle('active', item === button);
+            });
+            renderQuestionAccuracy();
+        }
+
+        function renderQuestionAccuracy() {
+            const target = document.getElementById('questionAccuracyChart');
+            const items = sortedQuestions(teacherSummary.question_summary || []);
+            if (!items.length) {
+                target.innerHTML = '<div class="teacher-empty">暂无学生端提交报告</div>';
+                return;
+            }
+
+            target.innerHTML = items.map(item => {
+                const accuracy = pct(item.accuracy);
+                return `
+                    <div class="teacher-question-row">
+                        <div class="teacher-question-main">
+                            <strong>${escapeHtml(item.question)}</strong>
+                            <span>${escapeHtml(item.submission_count)} 份，均分 ${escapeHtml(item.average_score)}/${escapeHtml(item.average_max)}，低于 60%：${escapeHtml(item.low_count)} 份</span>
+                        </div>
+                        <div class="teacher-bar" aria-label="${escapeHtml(item.question)}准确率">
+                            <i style="width: ${accuracy}%"></i>
+                        </div>
+                        <b>${accuracy}%</b>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderGradeChart() {
+            const target = document.getElementById('gradeChart');
+            const counts = teacherSummary.grade_counts || {};
+            const maxCount = Math.max(1, ...Object.values(counts).map(Number));
+            const grades = ['A', 'B', 'C', 'D', 'F'];
+            const total = grades.reduce((sum, grade) => sum + Number(counts[grade] || 0), 0);
+            target.innerHTML = grades.map(grade => {
+                const count = Number(counts[grade] || 0);
+                const height = Math.max(8, Math.round((count / maxCount) * 120));
+                return `
+                    <div class="teacher-grade-item">
+                        <div class="teacher-grade-bar" style="height: ${height}px"><span>${count}</span></div>
+                        <strong>${grade}</strong>
+                        <small>${total ? Math.round((count / total) * 100) : 0}%</small>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderClassChart() {
+            const target = document.getElementById('classChart');
+            const counts = teacherSummary.class_counts || {};
+            const entries = Object.entries(counts);
+            if (!entries.length) {
+                target.innerHTML = '<div class="teacher-empty">暂无班级提交数据</div>';
+                return;
+            }
+            const maxCount = Math.max(1, ...entries.map(([, count]) => Number(count)));
+            target.innerHTML = entries.map(([className, count]) => {
+                const width = Math.max(5, Math.round((Number(count) / maxCount) * 100));
+                return `
+                    <div class="teacher-class-row">
+                        <span>${escapeHtml(className)}</span>
+                        <div class="teacher-bar"><i style="width: ${width}%"></i></div>
+                        <b>${escapeHtml(count)}</b>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function filteredReports() {
+            const keyword = document.getElementById('reportSearch')?.value.trim().toLowerCase() || '';
+            const reports = teacherSummary.reports || [];
+            if (!keyword) return reports;
+            return reports.filter(report => {
+                const student = report.student || {};
+                return [student.name, student.id, student.class, report.timestamp]
+                    .join(' ')
+                    .toLowerCase()
+                    .includes(keyword);
+            });
+        }
+
+        function renderReportTable() {
+            const target = document.getElementById('reportTableBody');
+            const reports = filteredReports();
+            if (!reports.length) {
+                target.innerHTML = '<tr><td colspan="8" class="teacher-empty-cell">暂无匹配报告</td></tr>';
+                return;
+            }
+
+            target.innerHTML = reports.map(report => {
+                const student = report.student || {};
+                const score = report.score || {};
+                const refs = report.history_refs || {};
+                const downloads = report.downloads || {};
+                const totalScore = Number(score.total || 0);
+                const rowClass = totalScore < 60 ? ' class="teacher-row-low"' : '';
+                return `
+                    <tr${rowClass}>
+                        <td>${escapeHtml(report.timestamp || '-')}</td>
+                        <td>${escapeHtml(student.name || '未填写')}</td>
+                        <td>${escapeHtml(student.id || '未填写')}</td>
+                        <td>${escapeHtml(student.class || '未填写')}</td>
+                        <td><strong>${escapeHtml(score.total ?? 0)}</strong></td>
+                        <td><span class="teacher-grade-badge">${escapeHtml(score.grade || '-')}</span></td>
+                        <td>${escapeHtml(refs.recognition_count || 0)} 识别 / ${escapeHtml(refs.captured_photo_count || 0)} 图片</td>
+                        <td class="teacher-actions">
+                            <a href="${escapeHtml(downloads.html || '#')}" target="_blank" rel="noopener">查看</a>
+                            <a href="${escapeHtml(downloads.csv || '#')}">CSV</a>
+                            <a href="${escapeHtml(downloads.pdf || '#')}">PDF</a>
+                            <button type="button" data-report-key="${escapeHtml(report.report_key || '')}" onclick="deleteTeacherReport(this.dataset.reportKey)">删除</button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function applyTeacherSummary(summary) {
+            teacherSummary = summary || {};
+            renderTeacherSummary();
+            lastReportCount = Number(teacherSummary.report_count || 0);
+        }
+
+        async function postTeacherAction(url, payload) {
+            const response = await fetch(url, {
+                method: 'POST',
+                cache: 'no-store',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload || {})
+            });
+            const result = await response.json();
+            if (!response.ok || !result.success) {
+                throw new Error(result.message || '操作失败');
+            }
+            return result;
+        }
+
+        async function deleteTeacherReport(reportKey) {
+            if (!reportKey) return;
+            const confirmed = confirm('确定删除这条学生实验报告记录？删除后重启程序也不会恢复。');
+            if (!confirmed) return;
+
+            try {
+                const result = await postTeacherAction('/teacher/delete_report', { report_key: reportKey });
+                applyTeacherSummary(result.summary);
+                document.getElementById('metricReceiveStatus').textContent = '已删除记录';
+                document.getElementById('metricRefreshTime').textContent = result.message || '报告记录已删除';
+            } catch (error) {
+                alert(error.message);
+            }
+        }
+
+        async function clearTeacherReports() {
+            const count = Number(teacherSummary.report_count || 0);
+            if (!count) {
+                alert('当前没有可清空的实验报告。');
+                return;
+            }
+            const confirmed = confirm(`确定清空本次实验的 ${count} 份学生报告？该操作会删除教师电脑本地报告数据，重启程序后也不会恢复。`);
+            if (!confirmed) return;
+
+            try {
+                const result = await postTeacherAction('/teacher/clear_reports');
+                applyTeacherSummary(result.summary);
+                document.getElementById('metricReceiveStatus').textContent = '已清空数据';
+                document.getElementById('metricRefreshTime').textContent = result.message || '本次实验数据已清空';
+            } catch (error) {
+                alert(error.message);
+            }
+        }
+
+        function renderTeacherSummary() {
+            renderMetrics();
+            renderInsights();
+            renderQuestionAccuracy();
+            renderGradeChart();
+            renderClassChart();
+            renderReportTable();
+        }
+
+        async function refreshTeacherReports() {
+            try {
+                const response = await fetch('/teacher/reports', { cache: 'no-store' });
+                const result = await response.json();
+                if (!result.success) {
+                    alert(result.message || '刷新失败');
+                    return;
+                }
+                const nextCount = Number(result.summary?.report_count || 0);
+                teacherSummary = result.summary;
+                renderTeacherSummary();
+                if (nextCount > lastReportCount) {
+                    document.getElementById('metricReceiveStatus').textContent = `新接收 ${nextCount - lastReportCount} 份`;
+                }
+                lastReportCount = nextCount;
+            } catch (error) {
+                document.getElementById('metricReceiveStatus').textContent = '连接异常';
+                document.getElementById('metricRefreshTime').textContent = error.message;
+            }
+        }
+
+        function printTeacherSummary() {
+            window.print();
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            renderTeacherSummary();
+            setInterval(refreshTeacherReports, 5000);
+        });
+    </script>
+</body>
+</html>
